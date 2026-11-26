@@ -43,3 +43,7 @@
 @media (prefers-reduced-motion:reduce){
   .racing .lane,.racing .spin,.racing .body,.racing .wind{animation:none}
 }
+
+#rtable td.detail { font-size: .8rem; color: var(--mute); text-align: left; padding-left: 12px; }
+#rtable .best { font-size: .72rem; opacity: .8; }
+#rtable { display: block; max-height: 50vh; overflow-y: auto; }

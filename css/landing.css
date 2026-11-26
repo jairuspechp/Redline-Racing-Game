@@ -56,3 +56,15 @@ footer{margin-top:20px;color:var(--mute);font-size:.82rem}
 .len button{background:transparent;color:var(--mute);border:1px solid var(--line);border-radius:6px;
   padding:7px 14px;font:inherit;cursor:pointer}
 .len button.on{background:var(--sun);color:#1a1100;border-color:var(--sun);font-weight:700}
+.modes { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;                       
+  pointer-events: none;              /* never blocks typing or clicks */
+  background: url("../img/bg-bike.svg") center bottom / cover no-repeat;
+  opacity: 0.4;                       /* lower this if text is hard to read */
+  mix-blend-mode: screen;            /* makes the neon colors glow on dark */
+}

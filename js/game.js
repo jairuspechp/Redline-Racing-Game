@@ -170,15 +170,39 @@ Race.game = {
     s.ending = false;
   },
 
+    /* Stats for one racer by name ("You" or a bot name), or null if not known yet. */
+  racerInfo(name) {
+    const s = Race.state;
+    if (name === "You") {
+      const ms = s.done ? s.playerMs : s.timeLimit;
+      return {
+        wpm: s.pos ? Math.round(s.pos / 5 / (ms / 60000)) : 0,
+        acc: s.keys ? Math.round((s.keys - s.errs) / s.keys * 100) : 100,
+        lvl: Race.LEVELS[s.raceLvl].n,
+        best: Race.records.best()
+      };
+    }
+    const b = s.bots[Race.BOTS.findIndex(x => x.n === name)];
+    return b && b.fin ? { wpm: b.wpm, acc: b.acc, lvl: b.lvl, best: b.best } : null;
+  },
+
+  infoHtml(name) {
+    const i = Race.game.racerInfo(name);
+    return i ? `${i.wpm} WPM, ${i.acc}% accuracy, ${i.lvl}<br><span class="best">Best: ${i.best} WPM</span>` : "";
+  },
+
   tableHtml(final) {
     const s = Race.state;
-    const rows = s.finished.map((n, i) => [i + 1, n]);
+    const rows = s.finished.map((n, i) => [i + 1, n, n]);          // [place, label, name]
     Race.BOTS.forEach(b => {
-      if (!s.finished.includes(b.n)) rows.push(["–", b.n + (final ? " (DNF)" : " …")]);
+      if (!s.finished.includes(b.n)) rows.push(["–", b.n + (final ? " (DNF)" : " …"), b.n]);
     });
-    if (!s.done) rows.push(["–", final ? "You (DNF)" : "You …"]);
-    return rows.map(r =>
-      `<tr${r[1].startsWith("You") ? ' class="me-row"' : ""}><td>${r[0]}</td><td>${r[1]}</td></tr>`).join("");
+    if (!s.done) rows.push(["–", final ? "You (DNF)" : "You …", "You"]);
+    return rows.map(r => {
+      const showInfo = r[2] !== "You" || s.done || final;
+      return `<tr${r[2] === "You" ? ' class="me-row"' : ""}><td>${r[0]}</td><td>${r[1]}</td>` +
+             `<td class="detail">${showInfo ? Race.game.infoHtml(r[2]) : ""}</td></tr>`;
+    }).join("");
   },
 
   startMode(m) {

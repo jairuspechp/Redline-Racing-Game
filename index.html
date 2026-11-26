@@ -30,7 +30,7 @@
       <div class="l"><i style="--c:#4aa3ff;--t:6.2s"></i></div>
       <div class="l"><i style="--c:#b57bff;--t:7.4s"></i></div>
     </div>
-  </section>  
+  </section>
 
   <section class="modes">
     <article class="card">
@@ -54,9 +54,19 @@
       </ul>
       <a class="go alt" href="race.html?mode=solo">Start practice</a>
     </article>
-  </section>
 
-  
+    <article class="card">
+      <h2>Tournament</h2>
+      <p>Start with 10 bots and you. The slowest racer is eliminated every round until one champion is left.</p>
+      <div class="lv" id="lvT" role="group" aria-label="Tournament difficulty">
+        <button data-i="0">Easy</button>
+        <button data-i="1" class="on">Medium</button>
+        <button data-i="2">Hard</button>
+        <button data-i="3">Insane</button>
+      </div>
+      <a class="go" id="goTour" href="race.html?mode=bots&amp;lvl=1&amp;tournament=1">Start tournament</a>
+    </article>
+  </section>
 
 <section class="rec" id="rec" hidden>
   <h2>Your records</h2>
@@ -68,14 +78,18 @@
 </div>
 
 <script>
-  /* Difficulty chips only change the link for "Start match". */
-  var lv = document.getElementById("lv"), goBots = document.getElementById("goBots");
-  lv.addEventListener("click", function (e) {
-    var b = e.target.closest("button");
-    if (!b) return;
-    lv.querySelectorAll("button").forEach(function (x) { x.classList.toggle("on", x === b); });
-    goBots.href = "race.html?mode=bots&lvl=" + b.dataset.i;
-  });
+  /* Difficulty chips only change the link of their own card's button. */
+  function wireChips(groupId, linkId, base) {
+    var g = document.getElementById(groupId), a = document.getElementById(linkId);
+    g.addEventListener("click", function (e) {
+      var b = e.target.closest("button");
+      if (!b) return;
+      g.querySelectorAll("button").forEach(function (x) { x.classList.toggle("on", x === b); });
+      a.href = base + b.dataset.i + (linkId === "goTour" ? "&tournament=1" : "");
+    });
+  }
+  wireChips("lv", "goBots", "race.html?mode=bots&lvl=");
+  wireChips("lvT", "goTour", "race.html?mode=bots&lvl=");
 
   /* Personal records saved by the game (this browser only). */
   var sm = Race.records.summary();
