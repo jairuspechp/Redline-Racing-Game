@@ -1,4 +1,9 @@
 /* Game state and flow: start, countdown, typing, finish. */
+Race.wpm = function (correct, errs, ms) {
+  const min = Math.max(ms, 1000) / 60000;   // min 1s, avoids absurd early spikes
+  return Math.max(0, Math.round(correct / 5 / min));
+};
+
 Race.state = {
   
   lvl: 1, text: "", pos: 0, errs: 0, keys: 0,
@@ -142,7 +147,7 @@ Race.game = {
   try {
     const ms = s.done ? s.playerMs : s.timeLimit;
     s.recRes = Race.records.add({
-      wpm: Math.round(s.pos / 5 / (ms / 60000)),
+      wpm: Race.wpm(s.pos, s.errs, ms),
       acc: s.keys ? Math.round((s.keys - s.errs) / s.keys * 100) : 100,
       mode: Race.mode, lvl: s.raceLvl, done: s.done,
       place: s.done ? s.finished.indexOf("You") + 1 : 0
@@ -176,7 +181,7 @@ Race.game = {
     if (name === "You") {
       const ms = s.done ? s.playerMs : s.timeLimit;
       return {
-        wpm: s.pos ? Math.round(s.pos / 5 / (ms / 60000)) : 0,
+        wpm: s.pos ? Race.wpm(s.pos, s.errs, ms) : 0,
         acc: s.keys ? Math.round((s.keys - s.errs) / s.keys * 100) : 100,
         lvl: Race.LEVELS[s.raceLvl].n,
         best: Race.records.best()
@@ -233,7 +238,7 @@ chooseNext(fromRace) {
   showResults(final) {
     const s = Race.state;
     const ms = s.done ? s.playerMs : final ? s.timeLimit : performance.now() - s.t0;
-    const wpm = Math.round(s.pos / 5 / (ms / 60000));
+    const wpm = Race.wpm(s.pos, s.errs, ms);
     const acc = s.keys ? Math.round((s.keys - s.errs) / s.keys * 100) : 100;
 
     let title;

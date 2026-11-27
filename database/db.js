@@ -91,45 +91,38 @@ Race.db = (function () {
   }
 
   /* ---- vs bots ---- */
+    /* ---- vs bots: only YOUR result (+ how many racers) is sent ---- */
   D.saveBotRace = function (keepalive) {
     try {
       const s = Race.state;
       if (D._savedRace === s.raceId) return;        // once per race
       D._savedRace = s.raceId;
-      const me = D.player();
-      const results = D.ranking().map((n, i) => {
-        const info = stats(n);
-        return {
-          place: i + 1,
-          racer: n === "You" ? me : n,
-          isPlayer: n === "You",
-          wpm: info.wpm || 0,
-          accuracy: info.acc || 0,
-          level: info.lvl || "",
-          finished: n === "You" ? !!s.done : s.finished.includes(n)
-        };
-      });
-      log("saving race…", results.length, "racers");
-      return post("/bot-races", { player: me, level: (Race.LEVELS[s.raceLvl] || {}).n || "?", results }, keepalive);
+      const order = D.ranking();
+      const info = stats("You");
+      log("saving race…");
+      return post("/bot-races", {
+        player: D.player(),
+        level: (Race.LEVELS[s.raceLvl] || {}).n || "?",
+        racers: order.length,
+        place: order.indexOf("You") + 1,
+        wpm: info.wpm || 0,
+        accuracy: info.acc || 0,
+        finished: !!s.done
+      }, keepalive);
     } catch (e) {
       console.error("Redline DB: could not build the race result", e);
     }
   };
 
-  /* ---- tournament (called by tournament.js) ---- */
-  D.saveTournament = function (t) {
-    const me = D.player();
+  /* ---- tournament (called by tournament.js): only YOUR placing is sent ---- */
+    D.saveTournament = function (t) {
     log("saving tournament…");
     return post("/tournaments", {
-      player: me,
+      player: D.player(),
       level: t.level,
+      racers: t.racers,
       rounds: t.rounds,
-      standings: t.standings.map(x => ({
-        place: x.place,
-        racer: x.racer === "You" ? me : x.racer,
-        isPlayer: x.racer === "You",
-        eliminatedRound: x.eliminatedRound
-      }))
+      playerPlace: t.playerPlace
     });
   };
 

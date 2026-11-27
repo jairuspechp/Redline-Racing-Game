@@ -24,6 +24,7 @@ const ROOT = path.resolve(process.env.ROOT || [path.join(__dirname, ".."), path.
   .find(d => fs.existsSync(path.join(d, "index.html"))) || path.join(__dirname, ".."));
 const db     = new Database(process.env.DB_FILE || path.join(DB_DIR, "redline.db"));
 db.exec(fs.readFileSync(path.join(DB_DIR, "schema.sql"), "utf8"));
+try { db.exec("ALTER TABLE tournaments DROP COLUMN champion"); } catch (e) { /* already removed */ }
 
 /* ---------- helpers ---------- */
 const int = v => (Number.isFinite(Number(v)) ? Math.round(Number(v)) : null);
@@ -38,49 +39,36 @@ function tx(fn) {
 
 /* ---------- writes ---------- */
 function saveBotRace(b) {
-  const results = Array.isArray(b.results) ? b.results.slice(0, 30) : [];
-  if (!results.length) throw bad("results is required");
-  const me = results.find(r => r.isPlayer) || {};
-  return tx(() => {
-    const r = db.prepare(
-      `INSERT INTO bot_races (player, level, racers, player_place, player_wpm, player_accuracy, finished)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
-    ).run(str(b.player) || "Player", str(b.level, 20) || "?", results.length,
-          me.finished ? results.findIndex(r => r.isPlayer) + 1 : null,
-          int(me.wpm) || 0, int(me.accuracy) || 0, me.finished ? 1 : 0);
-    const id = Number(r.lastInsertRowid);
-    const ins = db.prepare(
-      `INSERT INTO bot_race_results (race_id, place, racer, is_player, wpm, accuracy, level, finished)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`);
-    results.forEach((x, i) =>
-      ins.run(id, i + 1, str(x.racer) || "?", x.isPlayer ? 1 : 0,
-              int(x.wpm) || 0, int(x.accuracy) || 0, str(x.level, 20), x.finished ? 1 : 0));
-    return id;
-  });
+  if (Array.isArray(b.results)) {            // older queued format: keep only the player's row
+    const i = b.results.findIndex(r => r.isPlayer);
+    const me = b.results[i] || {};
+    b = { player: b.player, level: b.level, racers: b.results.length,
+          place: i + 1, wpm: me.wpm, accuracy: me.accuracy, finished: me.finished };
+  }
+  const finished = b.finished ? 1 : 0;
+  const r = db.prepare(
+    `INSERT INTO bot_races (player, level, racers, player_place, player_wpm, player_accuracy, finished)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`
+  ).run(str(b.player) || "Player", str(b.level, 20) || "?", int(b.racers) || 1,
+        finished && int(b.place) > 0 ? int(b.place) : null,
+        int(b.wpm) || 0, int(b.accuracy) || 0, finished);
+  return Number(r.lastInsertRowid);
 }
 
 function saveTournament(b) {
-  const st = Array.isArray(b.standings) ? b.standings.slice(0, 30) : [];
-  if (st.length < 2) throw bad("standings needs at least 2 racers");
-  st.sort((x, y) => (int(x.place) || 0) - (int(y.place) || 0));
-  const champion = str(st[0].racer);
-  const mine = st.findIndex(s => s.isPlayer);
-  return tx(() => {
-    const r = db.prepare(
-      `INSERT INTO tournaments (player, level, racers, rounds, champion, player_place)
-       VALUES (?, ?, ?, ?, ?, ?)`
-    ).run(str(b.player) || "Player", str(b.level, 20) || "?", st.length,
-          int(b.rounds) || st.length - 1, champion, mine >= 0 ? mine + 1 : st.length);
-    const id = Number(r.lastInsertRowid);
-    const ins = db.prepare(
-      `INSERT INTO tournament_standings (tournament_id, place, racer, is_player, eliminated_round)
-       VALUES (?, ?, ?, ?, ?)`);
-    st.forEach((x, i) =>
-      ins.run(id, i + 1, str(x.racer) || "?", x.isPlayer ? 1 : 0, int(x.eliminatedRound)));
-    return id;
-  });
+  if (Array.isArray(b.standings)) {          // older queued format: keep only the player's row
+    const me = b.standings.find(s => s.isPlayer);
+    b = { player: b.player, level: b.level, racers: b.standings.length, rounds: b.rounds,
+          playerPlace: me ? int(me.place) : b.standings.length };
+  }
+  const racers = int(b.racers) || 0;
+  if (racers < 2) throw bad("racers must be at least 2");
+  const r = db.prepare(
+    `INSERT INTO tournaments (player, level, racers, rounds, player_place) VALUES (?, ?, ?, ?, ?)`
+  ).run(str(b.player) || "Player", str(b.level, 20) || "?", racers,
+        int(b.rounds) || racers - 1, int(b.playerPlace) || racers);
+  return Number(r.lastInsertRowid);
 }
-
 /* ---------- reads ---------- */
 const limit = url => Math.min(Math.max(int(url.searchParams.get("limit")) || 20, 1), 100);
 
@@ -96,8 +84,8 @@ const routes = [
   ["GET",  /^\/api\/tournaments\/(\d+)$/,        (m) => ({
       tournament: db.prepare("SELECT * FROM tournaments WHERE id = ?").get(+m[1]) || null,
       standings: db.prepare("SELECT * FROM tournament_standings WHERE tournament_id = ? ORDER BY place").all(+m[1]) })],
-  ["GET",  /^\/api\/leaderboard\/tournaments$/,  () => db.prepare("SELECT * FROM v_tournament_leaderboard LIMIT 20").all()],
-  ["GET",  /^\/api\/leaderboard\/bot-races$/,    () => db.prepare("SELECT * FROM v_bot_race_leaderboard LIMIT 20").all()]
+    ["GET",  /^\/api\/bot-races\/(\d+)$/,          (m) => db.prepare("SELECT * FROM bot_races WHERE id = ?").get(+m[1]) || null],
+  ["GET",  /^\/api\/tournaments\/(\d+)$/,        (m) => db.prepare("SELECT * FROM tournaments WHERE id = ?").get(+m[1]) || null],
 ];
 
 /* ---------- server ---------- */

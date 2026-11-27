@@ -57,7 +57,7 @@
 
     <article class="card">
       <h2>Tournament</h2>
-      <p>Start with 10 bots and you. The slowest racer is eliminated every round until one champion is left.</p>
+     <p>Start with 10 bots and you. Anyone who doesn't finish before time runs out is eliminated, and if everyone finishes, the last one is out. One champion is left.</p>
       <div class="lv" id="lvT" role="group" aria-label="Tournament difficulty">
         <button data-i="0">Easy</button>
         <button data-i="1" class="on">Medium</button>
@@ -92,16 +92,17 @@
   wireChips("lvT", "goTour", "race.html?mode=bots&lvl=");
 
   /* Personal records saved by the game (this browser only). */
-  var sm = Race.records.summary();
-  if (sm.count) {
-    document.getElementById("rec").hidden = false;
-    document.getElementById("recNums").innerHTML =
-      "<div><b>" + sm.best + "</b>best WPM</div><div><b>" + sm.avg + "</b>average WPM</div><div><b>" + sm.count + "</b>games</div>";
+      var LV = ["Easy", "Medium", "Hard", "Insane"];
+    function recLabel(r) {
+      if (!r.kind) return Race.records.label(r);          // older records: keep the old label
+      var base = r.kind === "tournament" ? "Tournament" + (r.round ? ", round " + r.round : "")
+               : r.kind === "bots" ? "Vs bots" : "Practice";
+      return base + (r.kind !== "solo" && LV[r.lvl] ? " · " + LV[r.lvl] : "");
+    }
     document.getElementById("recRows").innerHTML = Race.records.all().slice(0, 5).map(function (r) {
-      return "<tr><td>" + new Date(r.t).toLocaleDateString() + "</td><td>" + Race.records.label(r) +
+      return "<tr><td>" + new Date(r.t).toLocaleDateString() + "</td><td>" + recLabel(r) +
              "</td><td><b>" + r.wpm + "</b> WPM</td><td>" + r.acc + "%</td></tr>";
     }).join("");
-  }
 </script>
 </body>
 </html>

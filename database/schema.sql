@@ -2,6 +2,9 @@
 -- Run automatically by server/server.js every time it starts (safe to re-run).
 PRAGMA foreign_keys = ON;
 
+DROP TABLE IF EXISTS bot_race_results;
+DROP TABLE IF EXISTS tournament_standings;
+
 /* ---------- Race the bots (the "vs bots" runs) ---------- */
 CREATE TABLE IF NOT EXISTS bot_races (
   id               INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -15,17 +18,6 @@ CREATE TABLE IF NOT EXISTS bot_races (
   finished         INTEGER NOT NULL CHECK (finished IN (0, 1))
 );
 
-CREATE TABLE IF NOT EXISTS bot_race_results (              -- one row per racer in a run
-  race_id    INTEGER NOT NULL REFERENCES bot_races(id) ON DELETE CASCADE,
-  place      INTEGER NOT NULL,
-  racer      TEXT    NOT NULL,
-  is_player  INTEGER NOT NULL CHECK (is_player IN (0, 1)),
-  wpm        INTEGER NOT NULL,
-  accuracy   INTEGER NOT NULL,
-  level      TEXT,
-  finished   INTEGER NOT NULL CHECK (finished IN (0, 1)),
-  PRIMARY KEY (race_id, place)
-);
 
 /* ---------- Tournaments ---------- */
 CREATE TABLE IF NOT EXISTS tournaments (
@@ -35,18 +27,9 @@ CREATE TABLE IF NOT EXISTS tournaments (
   level         TEXT    NOT NULL,
   racers        INTEGER NOT NULL,
   rounds        INTEGER NOT NULL,                          -- elimination rounds played
-  champion      TEXT    NOT NULL,
-  player_place  INTEGER NOT NULL                           -- 1 = you won the tournament
+  player_place  INTEGER NOT NULL                           
 );
 
-CREATE TABLE IF NOT EXISTS tournament_standings (          -- the final ranking
-  tournament_id    INTEGER NOT NULL REFERENCES tournaments(id) ON DELETE CASCADE,
-  place            INTEGER NOT NULL,                       -- 1 = champion
-  racer            TEXT    NOT NULL,
-  is_player        INTEGER NOT NULL CHECK (is_player IN (0, 1)),
-  eliminated_round INTEGER,                                -- NULL for the champion
-  PRIMARY KEY (tournament_id, place)
-);
 
 CREATE INDEX IF NOT EXISTS idx_bot_races_player    ON bot_races(player, player_wpm DESC);
 CREATE INDEX IF NOT EXISTS idx_tournaments_player  ON tournaments(player, player_place);

@@ -14,8 +14,9 @@ Race.rollBots = function () {
 };
 
 Race.bots = {
-  /* One {wpm, err} per bot, spread across the range around the chosen level:
-     Easy -> Easy..Medium, Medium -> Easy..Hard, Hard -> Medium..Hard. */
+  PROFILES: ["steady", "fade", "surge", "wave", "streaky"],
+
+  /* One {wpm, err} per bot, spread across the range around the chosen level. */
   speeds(count) {
     const L = Race.LEVELS, lvl = Race.state.lvl;
     const lo = L[Math.max(0, lvl - 1)];
@@ -24,15 +25,13 @@ Race.bots = {
     const out = [];
     for (let i = 0; i < count; i++) {
       const t0 = count === 1 ? 0.5 : i / (count - 1);
-      // small random jitter so each round feels different
       const jitter = (Math.random() - 0.5) / (count * 2);
       const t = Math.max(0, Math.min(1, t0 + jitter));
       out.push({
         wpm: lo.wpm + (hi.wpm - lo.wpm) * t,
-        err: lo.err + (hi.err - lo.err) * t   // faster bots also follow the range's error rate
+        err: lo.err + (hi.err - lo.err) * t
       });
     }
-    // shuffle so the fastest bot isn't always in the same lane
     for (let i = out.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
       [out[i], out[j]] = [out[j], out[i]];
@@ -40,36 +39,56 @@ Race.bots = {
     return out;
   },
 
-    best: (() => {
+  best: (() => {
     try { return JSON.parse(localStorage.getItem("race.botBest")) || {}; }
     catch (e) { return {}; }
   })(),
 
   spawn() {
     const sp = Race.bots.speeds(Race.BOTS.length);
+    const P = Race.bots.PROFILES;
     return Race.BOTS.map((b, i) => {
       const o = {
         i: i + 1,
         name: b.n,
         target: sp[i].wpm,                       // used to label the bot's level
-        base: 12 / sp[i].wpm * 1000,
+        base: 12 / sp[i].wpm * 1000,             // ms per keystroke at target speed
         err: sp[i].err * (0.85 + Math.random() * 0.3),
         pos: 0, wrong: 0, fixing: false, t: 0,
-        keys: 0, errs: 0, ms: 0, fin: false      // stats tracking
+        keys: 0, errs: 0, ms: 0, fin: false,
+        profile: P[Math.floor(Math.random() * P.length)],
+        phase: Math.random(),                    // wave offset
+        cycles: 1.5 + Math.random() * 2.5,       // wave count over the race
+        mom: 1                                   // streaky momentum
       };
       o.t = setTimeout(() => Race.bots.step(o), 600 + Math.random() * 500);
       return o;
     });
   },
 
+  /* Speed multiplier (>1 = faster) for this bot right now. Averages ~1 over a race. */
+  paceMult(b) {
+    const s = Race.state;
+    const p = s.text.length ? b.pos / s.text.length : 0;
+    switch (b.profile) {
+      case "fade":  return 1.3 - 0.6 * p;        // starts fast, slows down
+      case "surge": return 0.7 + 0.6 * p;        // starts slow, speeds up
+      case "wave":  return 1 + 0.3 * Math.sin((p * b.cycles + b.phase) * 2 * Math.PI);
+      case "streaky":
+        b.mom = Math.max(0.65, Math.min(1.35, b.mom + (Math.random() - 0.5) * 0.12));
+        return b.mom;
+      default:      return 1 + (Math.random() - 0.5) * 0.1;   // steady
+    }
+  },
+
   step(b) {
     const s = Race.state;
     if (!s.running) return;
-    let d = b.base * (0.55 + Math.random() * 0.9);
+    let d = b.base * (0.55 + Math.random() * 0.9) / Race.bots.paceMult(b);
 
     if (b.wrong > 0) {
       if (!b.fixing && b.wrong < 3 && Math.random() < .45) {
-        b.wrong++; b.keys++; b.errs++;           // another wrong key typed
+        b.wrong++; b.keys++; b.errs++;
       } else {
         if (!b.fixing) { b.fixing = true; d += 250 + Math.random() * 450; }
         b.wrong--; d *= .7;
@@ -88,17 +107,17 @@ Race.bots = {
         return;
       }
     }
-    
+
     Race.ui.setTypo(b.i, b.wrong > 0);
     b.t = setTimeout(() => Race.bots.step(b), d);
-    },
+  },
 
-     finalize(b, now = performance.now()) {
+  finalize(b, now = performance.now()) {
     if (b.fin) return;
     const s = Race.state, L = Race.LEVELS;
     b.fin = true;
     b.ms = Math.max(b.ms || Math.min(now - s.t0, s.timeLimit), 1);
-    b.wpm = Math.round(b.pos / 5 / (b.ms / 60000));
+    b.wpm = Race.wpm(b.pos, b.errs, b.ms);
     b.acc = b.keys ? Math.round((b.keys - b.errs) / b.keys * 100) : 100;
 
     let li = 0;                                   // level closest to this bot's speed
@@ -114,8 +133,5 @@ Race.bots = {
   stopAll() {
     const now = performance.now();
     Race.state.bots.forEach(b => { clearTimeout(b.t); Race.bots.finalize(b, now); });
-  },
-  
-
-  stopAll() { Race.state.bots.forEach(b => clearTimeout(b.t)); }
-};
+  }
+};  
