@@ -1,0 +1,13 @@
+{
+  "name": "redline",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Redline Typing Race: game + SQLite API in one command",
+  "scripts": {
+    "dev": "node --watch database/server.js",
+    "start": "node database/server.js"
+  },
+  "optionalDependencies": {
+    "better-sqlite3": "^11.0.0"
+  }
+}

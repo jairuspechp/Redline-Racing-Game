@@ -1,10 +1,10 @@
 /* Redline API: saves bot-race runs and tournament rankings in a SQLite database.
 
-   Start it:   cd server && node server.js        (Node 22.5+ needs nothing else)
-   Older Node: cd server && npm install && node server.js
+   Start it from the project folder:   npm run dev      (Node 22.5+ needs nothing else)
+   Then open  http://localhost:3000/index.html
 
-   The browser game (any port, e.g. Live Server on :5500) talks to it at
-   http://localhost:3000/api  */
+   This one process serves BOTH the game (static files) and the database API,
+   so Live Server is not needed. (Live Server on :5500 still works too.)  */
 const http = require("http");
 const fs   = require("fs");
 const path = require("path");
@@ -14,7 +14,14 @@ try { Database = require("node:sqlite").DatabaseSync; }   // built into Node 22.
 catch (e) { Database = require("better-sqlite3"); }       // older Node: npm install
 
 const PORT   = Number(process.env.PORT) || 3000;
-const DB_DIR = path.join(__dirname, "..", "database");
+const DB_DIR = [__dirname, path.join(__dirname, ".."), path.join(__dirname, "..", "database"),
+                path.join(__dirname, "database")]
+  .find(d => fs.existsSync(path.join(d, "schema.sql")));
+if (!DB_DIR) throw new Error("schema.sql not found next to server.js or in a database folder");
+
+/* The game's files (index.html, race.html, css/, js/, img/) are served from the project root. */
+const ROOT = path.resolve(process.env.ROOT || [path.join(__dirname, ".."), path.join(__dirname, "..", ".."), __dirname]
+  .find(d => fs.existsSync(path.join(d, "index.html"))) || path.join(__dirname, ".."));
 const db     = new Database(process.env.DB_FILE || path.join(DB_DIR, "redline.db"));
 db.exec(fs.readFileSync(path.join(DB_DIR, "schema.sql"), "utf8"));
 
@@ -104,9 +111,33 @@ const send = (res, status, data) => {
   res.end(JSON.stringify(data));
 };
 
+const MIME = { ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8", ".json": "application/json", ".svg": "image/svg+xml",
+  ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif",
+  ".ico": "image/x-icon", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8" };
+
+function serveStatic(url, res) {
+  let rel;
+  try { rel = decodeURIComponent(url.pathname); } catch (e) { rel = "/"; }
+  if (rel.endsWith("/")) rel += "index.html";
+  const file = path.normalize(path.join(ROOT, rel));
+  const blocked = !file.startsWith(ROOT + path.sep) ||            // no escaping the project folder
+                  /node_modules|[\\/]\.|\.db(-\w+)?$/i.test(file);   // no dotfiles, no database files
+  if (blocked) { res.writeHead(404); return res.end("Not found"); }
+  fs.readFile(file, (err, data) => {
+    if (err) {
+      res.writeHead(url.pathname === "/favicon.ico" ? 204 : 404);
+      return res.end(url.pathname === "/favicon.ico" ? "" : "Not found");
+    }
+    res.writeHead(200, { "Content-Type": MIME[path.extname(file).toLowerCase()] || "application/octet-stream" });
+    res.end(data);
+  });
+}
+
 http.createServer((req, res) => {
   if (req.method === "OPTIONS") { res.writeHead(204, CORS); return res.end(); }
   const url = new URL(req.url, "http://localhost");
+  if (req.method === "GET" && !url.pathname.startsWith("/api/")) return serveStatic(url, res);
   const route = routes.map(r => ({ r, m: url.pathname.match(r[1]) }))
                       .find(x => x.m && x.r[0] === req.method);
   if (!route) return send(res, 404, { error: "not found" });
@@ -121,4 +152,9 @@ http.createServer((req, res) => {
       send(res, e.status || (e instanceof SyntaxError ? 400 : 500), { error: e.message });
     }
   });
-}).listen(PORT, () => console.log("Redline API on http://localhost:" + PORT + "  (database: database/redline.db)"));
+}).listen(PORT, () => {
+  console.log("Redline is running:");
+  console.log("  Game (open this): http://localhost:" + PORT + "/index.html");
+  console.log("  API:              http://localhost:" + PORT + "/api/health");
+  console.log("  Game files from:  " + ROOT);
+});

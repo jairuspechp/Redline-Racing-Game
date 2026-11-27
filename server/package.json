@@ -1,8 +1,0 @@
-{
-  "name": "redline-server",
-  "version": "1.0.0",
-  "private": true,
-  "description": "SQLite API for Redline Typing Race",
-  "scripts": { "start": "node server.js" },
-  "optionalDependencies": { "better-sqlite3": "^11.0.0" }
-}
