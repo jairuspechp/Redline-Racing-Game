@@ -8,6 +8,7 @@ DROP TABLE IF EXISTS tournament_standings;
 /* ---------- Race the bots (the "vs bots" runs) ---------- */
 CREATE TABLE IF NOT EXISTS bot_races (
   id               INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id          INTEGER REFERENCES users(id),
   played_at        TEXT    NOT NULL DEFAULT (datetime('now')),
   player           TEXT    NOT NULL,
   level            TEXT    NOT NULL,                       -- Easy / Medium / Hard / Insane
@@ -18,6 +19,19 @@ CREATE TABLE IF NOT EXISTS bot_races (
   finished         INTEGER NOT NULL CHECK (finished IN (0, 1))
 );
 
+CREATE TABLE IF NOT EXISTS users (
+  id               INTEGER PRIMARY KEY AUTOINCREMENT,
+  username         TEXT    NOT NULL UNIQUE COLLATE NOCASE,
+  password_salt    TEXT    NOT NULL,
+  password_hash    TEXT    NOT NULL,
+  created_at       TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash       TEXT PRIMARY KEY,
+  user_id          INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at       INTEGER    NOT NULL
+);
 
 /* ---------- Tournaments ---------- */
 CREATE TABLE IF NOT EXISTS tournaments (

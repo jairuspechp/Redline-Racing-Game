@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Redline | Sign in</title>
+<link rel="stylesheet" href="css/landing.css">
+<style>
+  .auth{max-width:420px;margin:48px auto}
+  .tabs{display:flex;gap:6px;margin:14px 0}
+  .tabs button{flex:1;padding:9px;border-radius:8px;border:1px solid #444;background:transparent;color:inherit;cursor:pointer;font:inherit}
+  .tabs button.on{background:#e5383b;border-color:#e5383b;color:#fff}
+  .auth label{display:block;margin:10px 0 4px;font-size:.85rem;opacity:.8}
+  .auth input{width:100%;padding:10px;border-radius:8px;border:1px solid #444;background:rgba(255,255,255,.06);color:inherit;font:inherit;box-sizing:border-box}
+  .auth .go{width:100%;margin-top:16px;cursor:pointer;border:0;font:inherit}
+  .err{color:#ff6b6b;min-height:1.2em;margin-top:10px;font-size:.9rem}
+  .note{opacity:.7;font-size:.85rem;margin-top:10px}
+  [hidden]{display:none!important}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <section class="card auth">
+    <h2>Redline Typing Race</h2>
+    <div class="tabs" id="tabs">
+      <button type="button" data-t="login" class="on">Log in</button>
+      <button type="button" data-t="register">Register</button>
+      <button type="button" data-t="guest">Guest</button>
+    </div>
+
+    <form id="f-login">
+      <label for="l-u">Username</label><input id="l-u" name="username" autocomplete="username" required>
+      <label for="l-p">Password</label><input id="l-p" name="password" type="password" autocomplete="current-password" required>
+      <button class="go" type="submit">Log in</button>
+    </form>
+
+    <form id="f-register" hidden>
+      <label for="r-u">Username</label><input id="r-u" name="username" autocomplete="username" minlength="3" maxlength="20" required>
+      <label for="r-p">Password (8+ characters)</label><input id="r-p" name="password" type="password" autocomplete="new-password" minlength="8" required>
+      <label for="r-p2">Repeat password</label><input id="r-p2" name="password2" type="password" autocomplete="new-password" required>
+      <button class="go" type="submit">Create account</button>
+      <div class="note">Letters, numbers and _ only. There is no password recovery yet, so remember it.</div>
+    </form>
+
+    <form id="f-guest" hidden>
+      <label for="g-n">Nickname (optional)</label><input id="g-n" name="nick" maxlength="20" placeholder="Guest racer">
+      <button class="go" type="submit">Play as guest</button>
+      <div class="note">Guest results stay in this browser and are not saved to the database.</div>
+    </form>
+
+    <div class="err" id="err" role="alert"></div>
+  </section>
+</div>
+
+<script src="database/auth.js"></script>
+<script>
+  var tabs = document.getElementById("tabs"), err = document.getElementById("err");
+
+  function show(t) {
+    tabs.querySelectorAll("button").forEach(function (b) { b.classList.toggle("on", b.dataset.t === t); });
+    ["login", "register", "guest"].forEach(function (n) { document.getElementById("f-" + n).hidden = n !== t; });
+    err.textContent = "";
+  }
+  tabs.addEventListener("click", function (e) { var b = e.target.closest("button"); if (b) show(b.dataset.t); });
+
+  /* only ever go back to one of our own pages */
+  function next() {
+    var n = new URLSearchParams(location.search).get("next") || "";
+    return /^[\w-]+\.html(\?[\w=&.%-]*)?$/.test(n) ? n : "index.html";
+  }
+
+  function wire(id, fn) {
+    document.getElementById(id).addEventListener("submit", async function (e) {
+      e.preventDefault(); err.textContent = "";
+      var btn = e.target.querySelector("button[type=submit]"); btn.disabled = true;
+      try { await fn(new FormData(e.target)); location.href = next(); }
+      catch (ex) { err.textContent = ex.message; btn.disabled = false; }
+    });
+  }
+  wire("f-login",    function (d) { return Auth.login(d.get("username"), d.get("password")); });
+  wire("f-register", function (d) {
+    if (d.get("password") !== d.get("password2")) throw new Error("Passwords don't match");
+    return Auth.register(d.get("username"), d.get("password"));
+  });
+  wire("f-guest",    function (d) { return Auth.guest(d.get("nick")); });
+</script>
+</body>
+</html>

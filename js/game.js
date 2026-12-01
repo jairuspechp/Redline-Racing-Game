@@ -17,48 +17,65 @@ Race.state = {
   ending: false,
   raceId: 0, 
   saved: false,
+  endMs: 0,
   recRes: null          
 };
 
 Race.game = {
-  newRound() {
+  newRound() {  
     const s = Race.state;
     s.text = Race.makeText();
     Race.rollBots();
     Race.game.resetRound();
   },
 
+    /* Time the player has used: finished time, the fixed limit, or (practice) time until stopped. */
+  elapsed() {
+    const s = Race.state;
+    return s.done ? s.playerMs : s.timeLimit ? s.timeLimit : (s.endMs || performance.now() - s.t0);
+  },
+
+  fmtTime(ms) {
+    const t = Math.round(ms / 100) / 10, m = Math.floor(t / 60);
+    return m + ":" + (t - m * 60).toFixed(1).padStart(4, "0");
+  },
+
   resetRound() {
     const s = Race.state;
-    s.timeLimit = Race.isShort ? 60000 : 120000;   
+    s.timeLimit = Race.mode === "solo" ? 0 : Race.isShort ? 60000 : 120000;   
     s.pos = 0; s.errs = 0; s.keys = 0; s.finished = [];
-    s.done = false; s.playerMs = 0; s.shown = 0;
+    s.done = false; s.playerMs = 0; s.shown = 0; s.endMs = 0;
     s.saved = false; s.recRes = null;
     Race.ui.buildTrack();
     Race.ui.renderText();
     Race.ui.fitText();
     Race.ui.updateStats();
-    Race.game.renderTimer(s.timeLimit);
+    Race.game.renderTimer(s.timeLimit, !s.timeLimit);
     for (let i = 0; i <= Race.BOTS.length; i++) Race.ui.setProgress(i, 0);
   },
 
-  renderTimer(ms) {
+    renderTimer(ms, up) {
     const el = Race.ui.ensureTimer();
-    const secs = Math.ceil(Math.max(0, ms) / 1000);
+    const secs = up ? Math.floor(Math.max(0, ms) / 1000) : Math.ceil(Math.max(0, ms) / 1000);
     el.textContent = Math.floor(secs / 60) + ":" + String(secs % 60).padStart(2, "0");
-    el.style.color = secs <= 10 ? "#e63946" : "";
+    el.style.color = !up && secs <= 10 ? "#e63946" : "";
   },
 
   tickTimer() {
     const s = Race.state;
     if (!s.running) return;
+
+    if (!s.timeLimit) {                       // practice: stopwatch, never times out
+      Race.game.renderTimer(s.done ? s.playerMs : performance.now() - s.t0, true);
+      return;
+    }
     const left = s.t0 + s.timeLimit - performance.now();
     if (left <= 0) {
       Race.game.renderTimer(0);
       Race.game.end(true);
       return;
     }
-    Race.game.renderTimer(left);
+    Race.game.renderTimer(s.timeLimit, !s.timeLimit);
     Race.game.checkAllDone();
     if (s.running && s.done && s.finished.length !== s.shown) {
       const t = Race.$("rtable");
@@ -129,7 +146,7 @@ Race.game = {
     Race.ui.updateStats();
   },
 
-  playerFinish() {
+    playerFinish() {
     const s = Race.state;
     s.done = true;
     s.playerMs = performance.now() - s.t0;
@@ -137,7 +154,14 @@ Race.game = {
     Race.game.saveResult();
     Race.ui.updateStats();
     if (s.finished.length >= Race.BOTS.length + 1) Race.game.finishSoon();
-      else Race.game.showResults(false);   
+    else Race.game.showResults(false);
+
+    /* practice: save the run for the database; never let this block the popups */
+    try {
+      if (Race.mode === "solo" && Race.db && Race.db.savePractice) Race.db.savePractice();
+    } catch (e) {
+      console.warn("Could not save practice run:", e);
+    }
   },
 
   saveResult() {
@@ -145,7 +169,7 @@ Race.game = {
   if (s.saved || s.pos < 1) return;
   s.saved = true;
   try {
-    const ms = s.done ? s.playerMs : s.timeLimit;
+    const ms = Race.game.elapsed();
     s.recRes = Race.records.add({
       wpm: Race.wpm(s.pos, s.errs, ms),
       acc: s.keys ? Math.round((s.keys - s.errs) / s.keys * 100) : 100,
@@ -179,7 +203,7 @@ Race.game = {
   racerInfo(name) {
     const s = Race.state;
     if (name === "You") {
-      const ms = s.done ? s.playerMs : s.timeLimit;
+      const ms = Race.game.elapsed(); 
       return {
         wpm: s.pos ? Race.wpm(s.pos, s.errs, ms) : 0,
         acc: s.keys ? Math.round((s.keys - s.errs) / s.keys * 100) : 100,
@@ -237,7 +261,7 @@ chooseNext(fromRace) {
   
   showResults(final) {
     const s = Race.state;
-    const ms = s.done ? s.playerMs : final ? s.timeLimit : performance.now() - s.t0;
+    const ms = s.done ? s.playerMs : final ? Race.game.elapsed() : performance.now() - s.t0;
     const wpm = Race.wpm(s.pos, s.errs, ms);
     const acc = s.keys ? Math.round((s.keys - s.errs) / s.keys * 100) : 100;
 
@@ -246,12 +270,13 @@ chooseNext(fromRace) {
           const place = s.finished.indexOf("You") + 1;
           const sfx = (place % 100 >= 11 && place % 100 <= 13) ? "th" : ({1: "st", 2: "nd", 3: "rd"}[place % 10] || "th");
           title = Race.mode === "solo" ? "Finished!" : place === 1 ? "You win!" : place + sfx + " place";
-          } else { title = "Time's up!";}
+          } else { title = Race.mode === "solo" ? "Stopped" : "Time's up!"; }
 
     s.shown = s.finished.length;
     Race.ui.showOverlay(
       `<h2>${title}</h2>
      <div style="color:var(--mute)">${wpm} WPM, ${acc}% accuracy, ${Race.LEVELS[s.raceLvl].n}</div>
+     ${Race.mode === "solo" && s.done ? `<div style="color:var(--mute)">Time: ${Race.game.fmtTime(s.playerMs)}</div>` : ""}
      ${s.recRes && s.recRes.isBest ? '<div class="pb">New personal best!</div>' : ""}
      <div style="color:var(--mute);font-size:.85rem;margin-top:4px">Best: ${Race.records.best()} WPM</div>
      <div style="color:var(--mute);font-size:.85rem;margin-top:6px">${final ? "" : "Bots are still racing…"}</div>
@@ -291,6 +316,7 @@ chooseNext(fromRace) {
   end(timedOut = false) {
     const s = Race.state;
     if (!s.running) return;
+    s.endMs = performance.now() - s.t0;
     Race.game.abort();
     Race.game.saveResult();
     Race.ui.raceControls(false);

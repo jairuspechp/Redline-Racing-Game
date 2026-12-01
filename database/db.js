@@ -1,10 +1,3 @@
-/* db.js: sends race results to the SQL database through the Redline API (server/server.js).
-   Load on race.html AFTER the game and bots scripts (before or after tournament.js).
-
-   - Every finished "Race the bots" run is saved (all racers: place, WPM, accuracy, level).
-   - Every finished tournament is saved with its final ranking (see tournament.js).
-   - If the server is not running, results are kept in the browser and sent next time.
-   - Progress messages appear in the browser console, prefixed "Redline DB". */
 Race.db = (function () {
   const API = "http://localhost:3000/api";   // same address whether you play on :3000 or Live Server
   const QUEUE_KEY = "race.dbQueue";
@@ -12,49 +5,67 @@ Race.db = (function () {
   const log = (...a) => console.info("Redline DB:", ...a);
 
   /* Your name in the rankings. Change it with: Race.db.setPlayer("Ana") */
-  D.player = function () {
-    try { return localStorage.getItem("race.playerName") || "Player"; } catch (e) { return "Player"; }
-  };
-  D.setPlayer = function (name) {
-    try { localStorage.setItem("race.playerName", String(name).trim().slice(0, 40)); } catch (e) {}
-  };
+   D.player = () => Auth.name();
 
   /* ---- offline queue ---- */
   const readQueue = () => { try { return JSON.parse(localStorage.getItem(QUEUE_KEY)) || []; } catch (e) { return []; } };
   const writeQueue = q => { try { localStorage.setItem(QUEUE_KEY, JSON.stringify(q.slice(-50))); } catch (e) {} };
 
-  async function send(path, body, keepalive) {
+     async function send(path, body, keepalive, retry = true) {
+    const token = Auth.token() || await Auth.guestToken();      // guests get a temporary server session on first save
+    if (!token) throw new Error("not logged in");
     const r = await fetch(API + path, {
-      method: "POST", headers: { "Content-Type": "application/json" },
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
       body: JSON.stringify(body), keepalive: !!keepalive
     });
+    if (r.status === 401 && retry && Auth.mode() === "guest") {   // old guest session expired: get a new one
+      Auth.dropToken();
+      return send(path, body, keepalive, false);
+    }
     if (!r.ok) throw new Error("HTTP " + r.status);
     return r.json();
   }
 
-  async function post(path, body, keepalive) {
+  D.lastError = "";
+  const explain = m =>
+    /HTTP 404/.test(m) ? "HTTP 404: restart the server with the new server.js" :
+    /Failed to fetch|NetworkError|reach the server/i.test(m) ? "server not reachable (is npm run dev running?)" :
+    /guestToken|dropToken/.test(m) ? "auth.js is the old version" :
+    m;
+
+   async function post(path, body, keepalive, allowGuest) {
+    if (!Auth.isAccount() && !(allowGuest && Auth.mode() === "guest")) {
+      D.lastError = "not logged in or guest (mode: " + Auth.mode() + ")";
+      log("not saved:", D.lastError);
+      return null;
+    }
     try {
       const out = await send(path, body, keepalive);
       log("saved", path, "-> id", out.id);
-      D.flush();                                    // server is up: also send anything saved earlier
+      D.lastError = "";
+      D.flush();
       return out;
     } catch (e) {
-      console.warn("Redline DB: could not save (is the server running?)", e.message);
-      writeQueue(readQueue().concat([{ path, body }]));
+      D.lastError = explain(e.message);
+      console.warn("Redline DB: could not save:", D.lastError);
+      writeQueue(readQueue().concat([{ path, body, user: Auth.name() }]));
       return null;
     }
   }
 
   D.flush = async function () {
-    const q = readQueue();
-    if (!q.length) return;
-    writeQueue([]);
-    const failed = [];
-    for (const item of q) {
+    if (!Auth.isAccount() && Auth.mode() !== "guest") return;
+       const all = readQueue(), me = Auth.name();
+       const mine = all.filter(i => !i.user || i.user === me);
+    if (!mine.length) return;
+       writeQueue(all.filter(i => i.user && i.user !== me));
+       const failed = [];
+    for (const item of mine) {
       try { await send(item.path, item.body); } catch (e) { failed.push(item); }
     }
     if (failed.length) writeQueue(failed.concat(readQueue()));
-    else log("sent", q.length, "result(s) that were waiting");
+    else log("sent", mine.length, "result(s) that were waiting");
   };
 
   /* ---- final order of the current race: finishers, then the rest by progress ---- */
@@ -114,6 +125,35 @@ Race.db = (function () {
     }
   };
 
+    /* ---- practice: one row per finished run, with its time ---- */
+    /* ---- practice: one row per finished run, with its time (accounts AND guests) ---- */
+  D.practiceStatus = "";
+  const paint = () => {
+    const e = document.getElementById("dbStatus");
+    if (e) e.textContent = D.practiceStatus;
+  };
+  D.savePractice = function () {
+    const s = Race.state;
+    if (!s.done) { log("practice not saved: run not finished"); return; }
+    if (D._savedPractice === s.raceId) return;        // once per run
+    D._savedPractice = s.raceId;
+    const info = stats("You");
+    D.practiceStatus = "Saving this run…";
+    log("saving practice run…");
+    return post("/practice-runs", {
+      player: D.player(),
+      level: info.lvl || "?",
+      timeMs: Math.round(s.playerMs),
+      wpm: info.wpm || 0,
+      accuracy: info.acc || 0,
+      chars: s.text.length
+    }, false, true).then(out => {
+      D.practiceStatus = out ? "Run saved (time recorded)." : "Run NOT saved: " + D.lastError;
+      paint();
+      return out;
+    });
+  };
+
   /* ---- tournament (called by tournament.js): only YOUR placing is sent ---- */
     D.saveTournament = function (t) {
     log("saving tournament…");
@@ -129,10 +169,16 @@ Race.db = (function () {
   const inTournament = () => !!(Race.tournament && Race.tournament.active);
 
   /* ---- hook: save a run when a normal bot race ends ---- */
-  const baseShow = Race.game.showResults;
+    const baseShow = Race.game.showResults;
   Race.game.showResults = function (final) {
     const out = baseShow.apply(this, arguments);
     if (final && Race.BOTS.length > 0 && !inTournament()) D.saveBotRace();
+    if (final && Race.mode === "solo" && Race.state.done && D.practiceStatus) {
+      const t = document.getElementById("rtable");
+      if (t && !document.getElementById("dbStatus"))
+        t.insertAdjacentHTML("beforebegin", '<div id="dbStatus" style="color:var(--mute);font-size:.8rem;margin:4px 0"></div>');
+      paint();
+    }
     return out;
   };
 

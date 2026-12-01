@@ -6,6 +6,8 @@
 <title>Redline | Typing Race</title>
 <link rel="stylesheet" href="css/landing.css">
 <script src="js/records.js"></script>
+<script src="js/auth.js"></script>
+<script>Auth.require(); Auth.verify();</script>
 </head>
 <body>
 <div class="wrap">
@@ -19,6 +21,10 @@
       </svg>
       <span class="word">REDLINE<small>Typing Race</small></span>
     </a>
+    <div id="who" style="margin-left:auto;display:flex;gap:10px;align-items:center;position:relative;z-index:10">
+      <span id="whoName"></span>
+      <button id="logout" type="button">Log Out</button>
+    </div>
   </header>
 
   <section class="hero">
@@ -57,7 +63,7 @@
 
     <article class="card">
       <h2>Tournament</h2>
-     <p>Start with 10 bots and you. Anyone who doesn't finish before time runs out is eliminated, and if everyone finishes, the last one is out. One champion is left.</p>
+      <p>Start with 10 bots and you. Anyone who doesn't finish before time runs out is eliminated, and if everyone finishes, the last one is out. One champion is left.</p>
       <div class="lv" id="lvT" role="group" aria-label="Tournament difficulty">
         <button data-i="0">Easy</button>
         <button data-i="1" class="on">Medium</button>
@@ -68,16 +74,36 @@
     </article>
   </section>
 
-<section class="rec" id="rec" hidden>
-  <h2>Your records</h2>
-  <div class="nums" id="recNums"></div>
-  <table id="recRows"></table>
-</section>
+  <section class="rec" id="rec" hidden>
+    <h2>Your records</h2>
+    <div class="nums" id="recNums"></div>
+    <table id="recRows"></table>
+  </section>
 
   <footer>Tip: click the passage if typing does not register. A wrong key will not move you forward.</footer>
 </div>
 
 <script>
+  /* Account bar: signed in -> name + Log out; not signed in -> Sign in. */
+    (function () {
+      var out = document.getElementById("logout"), nm = document.getElementById("whoName");
+      if (Auth.mode()) {
+        nm.textContent = Auth.name() + (Auth.isAccount() ? "" : " (guest)");
+        out.textContent = "Log out";
+      } else {
+        out.textContent = "Sign in";
+      }
+    })();
+
+  /* The menu is public, but starting any game needs a login or a guest session. */
+  document.querySelectorAll("a.go").forEach(function (a) {
+    a.addEventListener("click", function (e) {
+      if (Auth.mode()) return;
+      e.preventDefault();
+      location.href = "login.html?next=" + encodeURIComponent(a.getAttribute("href"));
+    });
+  });
+
   /* Difficulty chips only change the link of their own card's button. */
   function wireChips(groupId, linkId, base) {
     var g = document.getElementById(groupId), a = document.getElementById(linkId);
@@ -92,17 +118,23 @@
   wireChips("lvT", "goTour", "race.html?mode=bots&lvl=");
 
   /* Personal records saved by the game (this browser only). */
-      var LV = ["Easy", "Medium", "Hard", "Insane"];
-    function recLabel(r) {
-      if (!r.kind) return Race.records.label(r);          // older records: keep the old label
-      var base = r.kind === "tournament" ? "Tournament" + (r.round ? ", round " + r.round : "")
-               : r.kind === "bots" ? "Vs bots" : "Practice";
-      return base + (r.kind !== "solo" && LV[r.lvl] ? " · " + LV[r.lvl] : "");
-    }
+  var LV = ["Easy", "Medium", "Hard", "Insane"];
+  function recLabel(r) {
+    if (!r.kind) return Race.records.label(r);          // older records: keep the old label
+    var base = r.kind === "tournament" ? "Tournament" + (r.round ? ", round " + r.round : "")
+             : r.kind === "bots" ? "Vs bots" : "Practice";
+    return base + (r.kind !== "solo" && LV[r.lvl] ? " · " + LV[r.lvl] : "");
+  }
+  var sm = Race.records.summary();
+  if (sm.count) {
+    document.getElementById("rec").hidden = false;
+    document.getElementById("recNums").innerHTML =
+      "<div><b>" + sm.best + "</b>best WPM</div><div><b>" + sm.avg + "</b>average WPM</div><div><b>" + sm.count + "</b>games</div>";
     document.getElementById("recRows").innerHTML = Race.records.all().slice(0, 5).map(function (r) {
       return "<tr><td>" + new Date(r.t).toLocaleDateString() + "</td><td>" + recLabel(r) +
              "</td><td><b>" + r.wpm + "</b> WPM</td><td>" + r.acc + "%</td></tr>";
     }).join("");
+  }
 </script>
 </body>
 </html>
