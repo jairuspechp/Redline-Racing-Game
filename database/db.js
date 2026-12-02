@@ -4,14 +4,14 @@ Race.db = (function () {
   const D = {};
   const log = (...a) => console.info("Redline DB:", ...a);
 
-  /* Your name in the rankings. Change it with: Race.db.setPlayer("Ana") */
-   D.player = () => Auth.name();
+  /* Your name in the rankings: the logged-in username or the guest nickname */
+  D.player = () => Auth.name();
 
   /* ---- offline queue ---- */
   const readQueue = () => { try { return JSON.parse(localStorage.getItem(QUEUE_KEY)) || []; } catch (e) { return []; } };
   const writeQueue = q => { try { localStorage.setItem(QUEUE_KEY, JSON.stringify(q.slice(-50))); } catch (e) {} };
 
-     async function send(path, body, keepalive, retry = true) {
+  async function send(path, body, keepalive, retry = true) {
     const token = Auth.token() || await Auth.guestToken();      // guests get a temporary server session on first save
     if (!token) throw new Error("not logged in");
     const r = await fetch(API + path, {
@@ -34,7 +34,7 @@ Race.db = (function () {
     /guestToken|dropToken/.test(m) ? "auth.js is the old version" :
     m;
 
-   async function post(path, body, keepalive, allowGuest) {
+  async function post(path, body, keepalive, allowGuest) {
     if (!Auth.isAccount() && !(allowGuest && Auth.mode() === "guest")) {
       D.lastError = "not logged in or guest (mode: " + Auth.mode() + ")";
       log("not saved:", D.lastError);
@@ -56,11 +56,11 @@ Race.db = (function () {
 
   D.flush = async function () {
     if (!Auth.isAccount() && Auth.mode() !== "guest") return;
-       const all = readQueue(), me = Auth.name();
-       const mine = all.filter(i => !i.user || i.user === me);
+    const all = readQueue(), me = Auth.name();
+    const mine = all.filter(i => !i.user || i.user === me);
     if (!mine.length) return;
-       writeQueue(all.filter(i => i.user && i.user !== me));
-       const failed = [];
+    writeQueue(all.filter(i => i.user && i.user !== me));
+    const failed = [];
     for (const item of mine) {
       try { await send(item.path, item.body); } catch (e) { failed.push(item); }
     }
@@ -101,8 +101,7 @@ Race.db = (function () {
     return { wpm: Math.round(b.pos / 5 / (ms / 60000)), acc: 0, lvl };
   }
 
-  /* ---- vs bots ---- */
-    /* ---- vs bots: only YOUR result (+ how many racers) is sent ---- */
+  /* ---- vs bots: only YOUR result (+ how many racers) is sent ---- */
   D.saveBotRace = function (keepalive) {
     try {
       const s = Race.state;
@@ -125,8 +124,7 @@ Race.db = (function () {
     }
   };
 
-    /* ---- practice: one row per finished run, with its time ---- */
-    /* ---- practice: one row per finished run, with its time (accounts AND guests) ---- */
+  /* ---- practice: one row per finished run, with its time (accounts AND guests) ---- */
   D.practiceStatus = "";
   const paint = () => {
     const e = document.getElementById("dbStatus");
@@ -140,13 +138,19 @@ Race.db = (function () {
     const info = stats("You");
     D.practiceStatus = "Saving this run…";
     log("saving practice run…");
+    const meta = (Race.fingers && Race.fingers.runMeta) ? Race.fingers.runMeta() : { training: "words" };
     return post("/practice-runs", {
       player: D.player(),
       level: info.lvl || "?",
       timeMs: Math.round(s.playerMs),
       wpm: info.wpm || 0,
       accuracy: info.acc || 0,
-      chars: s.text.length
+      chars: s.text.length,
+      training: meta.training,          // "words" or "finger"
+      questNo: meta.questNo,
+      questName: meta.questName,
+      passed: !!meta.passed,
+      stars: meta.stars || 0
     }, false, true).then(out => {
       D.practiceStatus = out ? "Run saved (time recorded)." : "Run NOT saved: " + D.lastError;
       paint();
@@ -155,7 +159,7 @@ Race.db = (function () {
   };
 
   /* ---- tournament (called by tournament.js): only YOUR placing is sent ---- */
-    D.saveTournament = function (t) {
+  D.saveTournament = function (t) {
     log("saving tournament…");
     return post("/tournaments", {
       player: D.player(),
@@ -168,8 +172,8 @@ Race.db = (function () {
 
   const inTournament = () => !!(Race.tournament && Race.tournament.active);
 
-  /* ---- hook: save a run when a normal bot race ends ---- */
-    const baseShow = Race.game.showResults;
+  /* ---- hook: save a run when a normal bot race ends; show the practice save status ---- */
+  const baseShow = Race.game.showResults;
   Race.game.showResults = function (final) {
     const out = baseShow.apply(this, arguments);
     if (final && Race.BOTS.length > 0 && !inTournament()) D.saveBotRace();
@@ -191,7 +195,7 @@ Race.db = (function () {
     }
   });
 
-  log("ready (race results will be saved to " + API + ")");
+  log("ready (results will be saved to " + API + ")");
   D.flush();                                         // send anything saved while the server was off
   return D;
 })();

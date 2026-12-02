@@ -25,7 +25,6 @@ const ROOT = path.resolve(process.env.ROOT || [path.join(__dirname, ".."), path.
   .find(d => fs.existsSync(path.join(d, "index.html"))) || path.join(__dirname, ".."));
 const DB_PATH = path.resolve(process.env.DB_FILE || path.join(DB_DIR, "redline.db"));
 const db     = new Database(DB_PATH);
-
 db.exec(fs.readFileSync(path.join(DB_DIR, "schema.sql"), "utf8"));
 try { db.exec("ALTER TABLE tournaments DROP COLUMN champion"); } catch (e) { /* already removed */ }
 
@@ -62,13 +61,30 @@ db.exec(`CREATE TABLE IF NOT EXISTS practice_runs (
   chars      INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 )`);
+/* finger training: which quest a run belonged to (older databases get the columns added) */
+try { db.exec("ALTER TABLE practice_runs ADD COLUMN training TEXT NOT NULL DEFAULT 'words'"); } catch (e) {}   // 'words' | 'finger'
+try { db.exec("ALTER TABLE practice_runs ADD COLUMN quest_no INTEGER"); } catch (e) {}
+try { db.exec("ALTER TABLE practice_runs ADD COLUMN quest_name TEXT"); } catch (e) {}
+try { db.exec("ALTER TABLE practice_runs ADD COLUMN passed INTEGER NOT NULL DEFAULT 0"); } catch (e) {}
+/* one row per user and quest: tries, best result, stars */
+db.exec(`CREATE TABLE IF NOT EXISTS finger_progress (
+  user_id    INTEGER NOT NULL REFERENCES users(id),
+  quest_no   INTEGER NOT NULL,
+  tries      INTEGER NOT NULL DEFAULT 0,
+  best_wpm   INTEGER NOT NULL DEFAULT 0,
+  best_acc   INTEGER NOT NULL DEFAULT 0,
+  stars      INTEGER NOT NULL DEFAULT 0,
+  passed     INTEGER NOT NULL DEFAULT 0,
+  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (user_id, quest_no)
+)`);
 
 /* Deletes a guest and everything they saved. Only ever touches rows of guest users. */
 function purgeGuest(id) {
   const g = db.prepare("SELECT 1 FROM users WHERE id = ? AND is_guest = 1").get(id);
   if (!g) return;
   tx(() => {
-    for (const t of ["practice_runs", "bot_races", "tournaments", "sessions"])
+    for (const t of ["practice_runs", "finger_progress", "bot_races", "tournaments", "sessions"])
       db.prepare(`DELETE FROM ${t} WHERE user_id = ?`).run(id);
     db.prepare("DELETE FROM users WHERE id = ? AND is_guest = 1").run(id);
   });
@@ -190,10 +206,32 @@ function saveTournament(b, user) {
 function savePractice(b, user) {
   const t = int(b.timeMs);
   if (!t || t < 1000 || t > 864e5) throw bad("timeMs out of range");
-  const r = db.prepare(
-    `INSERT INTO practice_runs (user_id, player, level, time_ms, wpm, accuracy, chars) VALUES (?, ?, ?, ?, ?, ?, ?)`
-  ).run(user.id, user.username, str(b.level, 20) || "?", t, int(b.wpm) || 0, int(b.accuracy) || 0, int(b.chars) || 0);
-  return Number(r.lastInsertRowid);
+  const training = b.training === "finger" ? "finger" : "words";
+  const quest = training === "finger" ? int(b.questNo) : null;
+  if (training === "finger" && !(quest >= 1 && quest <= 50)) throw bad("questNo out of range");
+  const wpm = int(b.wpm) || 0, acc = int(b.accuracy) || 0, passed = b.passed ? 1 : 0;
+  const stars = passed ? Math.min(3, Math.max(1, int(b.stars) || 1)) : 0;   // star rules live in fingers.js
+  return tx(() => {
+    const r = db.prepare(
+      `INSERT INTO practice_runs (user_id, player, level, time_ms, wpm, accuracy, chars, training, quest_no, quest_name, passed)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(user.id, user.username, str(b.level, 20) || "?", t, wpm, acc, int(b.chars) || 0,
+          training, quest, quest ? str(b.questName, 60) : null, passed);
+    if (quest) {                                   // finger training: keep the per-quest summary up to date
+      db.prepare(
+        `INSERT INTO finger_progress (user_id, quest_no, tries, best_wpm, best_acc, stars, passed)
+         VALUES (?, ?, 1, ?, ?, ?, ?)
+         ON CONFLICT(user_id, quest_no) DO UPDATE SET
+           tries = tries + 1,
+           best_wpm = MAX(best_wpm, excluded.best_wpm),
+           best_acc = MAX(best_acc, excluded.best_acc),
+           stars = MAX(stars, excluded.stars),
+           passed = MAX(passed, excluded.passed),
+           updated_at = CURRENT_TIMESTAMP`
+      ).run(user.id, quest, wpm, acc, stars, passed);
+    }
+    return Number(r.lastInsertRowid);
+  });
 }
 
 /* ---------- reads ---------- */
@@ -214,6 +252,9 @@ const routes = [
   ["POST", /^\/api\/practice-runs$/,             (m, u, body, c) => ({ id: savePractice(body, needUser(c)) })],
   ["GET",  /^\/api\/practice-runs$/,             (m, u, body, c) => db.prepare(
       "SELECT * FROM practice_runs WHERE user_id = ? ORDER BY id DESC LIMIT ?").all(needUser(c).id, limit(u))],
+  ["GET",  /^\/api\/finger-progress$/,           (m, u, body, c) => db.prepare(
+      "SELECT quest_no, tries, best_wpm, best_acc, stars, passed FROM finger_progress WHERE user_id = ? ORDER BY quest_no"
+    ).all(needUser(c).id)],
   ["GET",  /^\/api\/bot-races$/,                 (m, u) => db.prepare("SELECT * FROM bot_races ORDER BY id DESC LIMIT ?").all(limit(u))],
   ["GET",  /^\/api\/bot-races\/(\d+)$/,          (m) => db.prepare("SELECT * FROM bot_races WHERE id = ?").get(+m[1]) || null],
   ["GET",  /^\/api\/tournaments$/,               (m, u) => db.prepare("SELECT * FROM tournaments ORDER BY id DESC LIMIT ?").all(limit(u))],

@@ -58,6 +58,52 @@ Race.fingers = (function () {
   );
   const PASS_ACC = 95;
 
+  /* ---------- star goals ----------
+     1 star  = pass the quest (95% accuracy, plus the WPM goal on speed quests)
+     2 stars = 97% accuracy + a WPM target + a finish-time target
+     3 stars = 99% accuracy + a higher WPM target + a faster finish-time target
+     A star needs every number in its row, and the lower stars first.
+     Time targets are for the whole passage and scale with the passage length. */
+  function tiers(i) {
+    const l = LESSONS[i];
+    let w2, w3;
+    if (l.goal)                { w2 = Math.round(l.goal * 1.15); w3 = Math.round(l.goal * 1.3); }
+    else if (l.kind === "caps")  { w2 = 25; w3 = 35; }
+    else if (l.kind === "nums")  { w2 = 20; w3 = 30; }
+    else if (l.kind === "words") { w2 = 30; w3 = 40; }
+    else                         { w2 = 12 + 2 * i; w3 = 20 + 3 * i; }      // letter drills get harder with each quest
+    const sec = w => Math.ceil(l.len / 5 / w * 60);
+    return [
+      { acc: PASS_ACC, wpm: l.goal || 0, sec: 0 },
+      { acc: 97,       wpm: w2,          sec: sec(w2) },
+      { acc: 99,       wpm: w3,          sec: sec(w3) }
+    ];
+  }
+  function starsFor(i, acc, wpm, ms, chars) {
+    const l = LESSONS[i]; let n = 0;
+    tiers(i).forEach((c, k) => {
+      const okTime = !c.sec || ms <= c.sec * 1000 * (chars / l.len);
+      if (n === k && acc >= c.acc && wpm >= c.wpm && okTime) n = k + 1;
+    });
+    return n;
+  }
+  function starTable(i) {
+    return tiers(i).map((c, k) => stars(k + 1) + " " + c.acc + "% accuracy" + (c.wpm ? ", " + c.wpm + " WPM" : "") +
+      (c.sec ? ", finish within " + c.sec + " s" : "")).join("<br>") +
+      "<br><small>Match every number in a row to earn that star. Stars stack, so you need each lower star first.</small>";
+  }
+  function starHint(i, me, ms, chars, earned) {              // after a run: what is still missing for the next star
+    if (earned >= 3) return "Perfect run: all 3 stars!";
+    const c = tiers(i)[earned], allowed = c.sec * 1000 * (chars / LESSONS[i].len);
+    const row = (ok, txt) => (ok ? "✓ " : "✗ ") + txt;
+    return "You earned " + stars(earned) + ". For " + stars(earned + 1) + ": " + [
+      row(me.acc >= c.acc, c.acc + "% accuracy (you: " + me.acc + "%)"),
+      row(me.wpm >= c.wpm, c.wpm + " WPM (you: " + me.wpm + ")"),
+      row(ms <= allowed, "finish within " + Math.round(allowed / 1000) + " s (you: " + Math.round(ms / 1000) + " s)")
+    ].join(", ") + ".";
+  }
+  /* ---------- end star goals ---------- */
+
   const WORDS = ("the of and to in is you that it he was for on are as with his they at be this have from or one had by " +
     "word but not what all were we when your can said there use an each which she do how their if will up other about " +
     "out many then them these so some her would make like him into time has look two more write go see number no way " +
@@ -114,7 +160,7 @@ Race.fingers = (function () {
   /* ---------- panel ---------- */
   const css = document.createElement("style");
   css.textContent = `
-  #fgPanel{position:fixed;left:50%;transform:translateX(-50%);bottom:8px;width:min(880px,96vw);z-index:5;
+  #fgPanel{position:relative;box-sizing:border-box;width:100%;max-width:880px;margin:10px auto 0;z-index:5;
     background:rgba(18,18,26,.94);color:#e6e6ee;border:1px solid rgba(255,255,255,.12);border-radius:12px;
     padding:8px 12px;font:13px system-ui,sans-serif}
   #fgPanel .fg-top{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
@@ -129,19 +175,20 @@ Race.fingers = (function () {
   #fgChips{display:flex;flex-wrap:wrap;gap:4px;margin:8px 0 4px}
   .chip{padding:2px 8px;border-radius:999px;color:#111;font-weight:600;opacity:.45}
   .chip.next{opacity:1;box-shadow:0 0 0 2px #fff}
-  #fgHint{min-height:1.4em;margin:2px 0 6px;font-weight:600}
+  #fgHint{height:1.5em;line-height:1.5em;margin:2px 0 6px;font-weight:600;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
   #fgKb{text-align:center}
   #fgPanel.hide-kb #fgKb{display:none}
   .fkrow{display:flex;justify-content:center;white-space:nowrap}
-  .fk{display:inline-flex;align-items:center;justify-content:center;min-width:2.2em;height:2.2em;margin:2px;border-radius:6px;
+  .fk{display:inline-flex;align-items:center;justify-content:center;min-width:2em;height:2em;margin:1px;border-radius:6px;
     color:#111;font-weight:700;opacity:.5;text-transform:uppercase;transition:transform .08s}
   .fk[data-k=f],.fk[data-k=j]{border-bottom:4px solid rgba(0,0,0,.65)}
   .fk.wide{min-width:5em}.fk.space{min-width:18em}
   .fk.next{opacity:1;outline:3px solid #fff;transform:scale(1.12)}
   .f-lp{background:#ef476f}.f-lr{background:#f78c6b}.f-lm{background:#ffd166}.f-li{background:#06d6a0}
   .f-th{background:#adb5bd}.f-ri{background:#4cc9f0}.f-rm{background:#a78bfa}.f-rr{background:#f78fb3}.f-rp{background:#ff9f1c}
-  #fgTipsBox,#fgBreak{margin:8px 0;padding:8px 10px;border-radius:8px;background:rgba(255,255,255,.07);line-height:1.45}
-  #fgBreak{background:rgba(255,209,102,.18)}
+  #fgTipsBox,#fgBreak{position:absolute;left:0;right:0;top:100%;margin:6px 0 0;padding:8px 10px;border-radius:8px;
+    background:rgba(18,18,26,.97);border:1px solid rgba(255,255,255,.15);line-height:1.45;max-height:60vh;overflow:auto}
+  #fgBreak{background:rgba(70,56,20,.97)}
   #fgTipsBox ul{margin:4px 0 0 18px;padding:0}
   .fg-res{margin:10px 0;padding:8px 10px;border-radius:8px;background:rgba(255,255,255,.08);font-size:.9rem;line-height:1.4;text-align:left}
   .qb{max-height:50vh;overflow:auto;text-align:left;margin-bottom:10px}
@@ -151,6 +198,14 @@ Race.fingers = (function () {
   .qbtn:hover:not([disabled]){background:rgba(255,255,255,.16)}
   .qbtn.cur{border-color:#06d6a0}
   .qbtn[disabled]{opacity:.45;cursor:not-allowed}
+  .nxgrid{display:grid;grid-template-columns:repeat(var(--cols,2),1fr);gap:10px;margin:6px 0 4px}
+  .nxtile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:84px;padding:10px 8px;
+    border-radius:12px;border:1px solid rgba(255,255,255,.2);background:rgba(255,255,255,.07);color:inherit;font:inherit;
+    cursor:pointer;text-align:center}
+  .nxtile:hover:not([disabled]){background:rgba(255,255,255,.16)}
+  .nxtile.primary{background:#ff9f1c;color:#111;border-color:#ff9f1c}
+  .nxtile small{opacity:.75;font-size:.75em;line-height:1.2}
+  .nxtile[disabled]{opacity:.45;cursor:not-allowed}
   `;
   document.head.appendChild(css);
 
@@ -159,7 +214,6 @@ Race.fingers = (function () {
   panel.innerHTML = `
     <div class="fg-top">
       <label><input type="checkbox" id="fgOn"> <b>Finger training</b></label>
-      <span class="fg-sel"><select id="fgLesson"></select></span>
       <span id="fgGoal" class="fg-sel"></span>
       <label class="fg-sel"><input type="checkbox" id="fgHide"> Hide keyboard</label>
       <button id="fgBoard" type="button" class="fg-sel">Quest board</button>
@@ -196,7 +250,11 @@ Race.fingers = (function () {
       <div id="fgHint">Start the round, then follow the highlighted key.</div>
       <div id="fgKb"></div>
     </div>`;
-  document.body.appendChild(panel);
+  /* in the page flow, right under the passage, so it can never cover the words */
+  const textEl = document.getElementById("text");
+  if (textEl && textEl.parentNode) textEl.parentNode.insertBefore(panel, textEl.nextSibling);
+  else document.body.appendChild(panel);
+  document.body.style.paddingBottom = "";
   const $ = id => panel.querySelector("#" + id);
 
   CHIPS.forEach(c => { $("fgChips").insertAdjacentHTML("beforeend", `<span class="chip f-${c[0]}" data-f="${c[0]}">${c[1]}</span>`); });
@@ -207,12 +265,10 @@ Race.fingers = (function () {
   });
 
   function refreshUI() {
-    $("fgLesson").innerHTML = LESSONS.map((l, i) =>
-      `<option value="${i}"${i > P.unlocked ? " disabled" : ""}${i === P.lesson ? " selected" : ""}>${i + 1}. ${l.n}${i > P.unlocked ? " (locked)" : ""}</option>`).join("");
     $("fgOn").checked = P.on;
     $("fgHide").checked = P.hide;
     const l = LESSONS[P.lesson] || LESSONS[0];
-    $("fgGoal").textContent = "Quest " + (P.lesson + 1) + "/" + LESSONS.length + ". Pass: " + PASS_ACC + "% accuracy" +
+    $("fgGoal").textContent = "Quest " + (P.lesson + 1) + "/" + LESSONS.length + ": " + l.n + ". Pass: " + PASS_ACC + "% accuracy" +
                               (l.goal ? " and " + l.goal + " WPM" : "");
     panel.classList.toggle("on", P.on);
     panel.classList.toggle("hide-kb", P.hide);
@@ -261,9 +317,13 @@ Race.fingers = (function () {
   function report() {
     const me = Race.game.racerInfo("You"), l = LESSONS[P.lesson];
     const ok = me.acc >= PASS_ACC && (!l.goal || me.wpm >= l.goal);
+    const run = Race.state, earned = starsFor(P.lesson, me.acc, me.wpm, run.playerMs, run.text.length);
     const st = P.stats[P.lesson] = P.stats[P.lesson] || { tries: 0, wpm: 0, acc: 0, stars: 0 };
     st.tries++; st.wpm = Math.max(st.wpm, me.wpm); st.acc = Math.max(st.acc, me.acc);
-    if (ok) st.stars = Math.max(st.stars, me.acc >= 100 ? 3 : me.acc >= 98 ? 2 : 1);
+    if (ok) {
+      st.stars = Math.max(st.stars, earned);
+      st.ms = st.ms ? Math.min(st.ms, run.playerMs) : run.playerMs;       // best finish time
+    }
     F._ok = ok;
     let msg;
     if (ok) {
@@ -275,12 +335,42 @@ Race.fingers = (function () {
       msg = "<b>Not yet.</b> You need " + PASS_ACC + "% accuracy" + (l.goal ? " and " + l.goal + " WPM" : "") + " (you got " +
             me.acc + "%, " + me.wpm + " WPM). Repeat this set as many times as you like.";
     }
+    if (ok) msg += "<br>" + starHint(P.lesson, me, run.playerMs, run.text.length, earned);
     const weak = Object.entries(errs).sort((a, b) => b[1] - a[1])[0];
     if (weak) msg += "<br>Most missed: " + FINGERS[weak[0]] + " (" + weak[1] + " miss" + (weak[1] > 1 ? "es" : "") + ").";
     if (me.acc < PASS_ACC) msg += "<br>Slow down a little. Accuracy first, speed follows.";
     else if (l.goal && me.wpm < l.goal) msg += "<br>Accuracy is good. Keep an even rhythm and push the pace a bit.";
     save(); refreshUI();
     F._msg = msg;
+  }
+
+  /* What db.js sends with each practice run so the database knows which quest it was */
+  F.runMeta = function () {
+    if (!F.active()) return { training: "words" };
+    const me = Race.game.racerInfo("You"), l = LESSONS[P.lesson];
+    const passed = me.acc >= PASS_ACC && (!l.goal || me.wpm >= l.goal);
+    const run = Race.state;
+    return { training: "finger", questNo: P.lesson + 1, questName: l.n, passed,
+             stars: starsFor(P.lesson, me.acc, me.wpm, run.playerMs, run.text.length) };
+  };
+
+  /* Load quest progress saved in the database (new browser, new device) and merge it with the local copy */
+  async function pull() {
+    const t = (window.Auth && Auth.token) ? Auth.token() : null;
+    if (!t) return;
+    try {
+      const r = await fetch("http://localhost:3000/api/finger-progress", { headers: { Authorization: "Bearer " + t } });
+      if (!r.ok) return;
+      (await r.json()).forEach(x => {
+        const i = x.quest_no - 1;
+        if (!LESSONS[i]) return;
+        const s = P.stats[i] = P.stats[i] || { tries: 0, wpm: 0, acc: 0, stars: 0 };
+        s.tries = Math.max(s.tries, x.tries); s.wpm = Math.max(s.wpm, x.best_wpm);
+        s.acc = Math.max(s.acc, x.best_acc);  s.stars = Math.max(s.stars, x.stars);
+        if (x.passed && i + 1 < LESSONS.length) P.unlocked = Math.max(P.unlocked, i + 1);
+      });
+      save(); refreshUI();
+    } catch (e) { /* server off: local progress still works */ }
   }
 
   /* ---------- quest flow: pick training type, quest board, "What next?" ---------- */
@@ -313,8 +403,10 @@ Race.fingers = (function () {
          ${l.goal ? `&bull; Speed of at least ${l.goal} WPM` : "&bull; No speed requirement. Take your time and aim for accuracy"}<br>
          ${next ? `<b>Passing unlocks:</b> Quest ${i + 2}, ${next.n}` : "This is the final quest."}
        </div>
+       <div class="fg-res"><b>Star goals</b><br>${starTable(i)}</div>
        <div style="color:var(--mute);margin-bottom:10px">${st.tries
-         ? `Your best: ${st.wpm} WPM, ${st.acc}% accuracy ${stars(st.stars)}` : "You have not tried this quest yet."}</div>
+         ? `Your best: ${st.wpm} WPM, ${st.acc}% accuracy${st.ms ? ", best time " + (st.ms / 1000).toFixed(1) + " s" : ""} ${stars(st.stars)}`
+         : "You have not tried this quest yet."}</div>
        <button class="go" id="bfStart">Start quest</button>
        <button class="ghost" id="bfBack">Back</button>`);
     el("bfStart").onclick = () => { P.on = true; P.lesson = i; save(); refreshUI(); F.picked = true; F.briefOk = true; go(); };
@@ -345,21 +437,26 @@ Race.fingers = (function () {
   function showNext(fromRace) {
     const l = LESSONS[P.lesson], st = P.stats[P.lesson] || {};
     const hasNext = P.lesson + 1 < LESSONS.length, nextOpen = hasNext && P.lesson + 1 <= P.unlocked;
-    let h = `<h2>What next?</h2><div style="color:var(--mute);margin-bottom:12px">` +
-            (P.on ? `Quest ${P.lesson + 1}: ${l.n} ${stars(st.stars)}` : "Word training") + `</div>`;
+    const tile = (id, title, sub, cls, disabled) =>
+      `<button class="nxtile ${cls || ""}"${id ? ` id="${id}"` : ""}${disabled ? " disabled" : ""}><b>${title}</b>${sub ? `<small>${sub}</small>` : ""}</button>`;
+    const tiles = [];
     if (P.on) {
-      h += `<button class="go" id="nxRepeat">Repeat this set</button>` +
-        (nextOpen ? `<button class="ghost" id="nxNext">Next set: ${LESSONS[P.lesson + 1].n}</button>`
-         : hasNext ? `<button class="ghost" disabled>Next set (pass this one to unlock)</button>` : "") +
-        `<button class="ghost" id="nxBoard">Quest board</button>` +
-        `<button class="ghost" id="nxWords">Switch to word training</button>`;
+      tiles.push(tile("nxRepeat", "Repeat this set", "Go for more stars", "primary"));
+      tiles.push(nextOpen ? tile("nxNext", "Next set", LESSONS[P.lesson + 1].n)
+                 : hasNext ? tile("", "Next set", "Pass this one to unlock", "", true) : "");
+      tiles.push(tile("nxBoard", "Quest board", "Pick any unlocked set"));
+      tiles.push(tile("nxWords", "Word training", "Switch to real words"));
     } else {
-      h += `<button class="go" id="nxRepeat">Practice words again</button>` +
-        `<button class="ghost" id="nxFinger">Switch to finger training</button>`;
+      tiles.push(tile("nxRepeat", "Practice again", "More word training", "primary"));
+      tiles.push(tile("nxFinger", "Finger training", "Switch to quests"));
     }
-    h += `<button class="ghost" id="nxBots">Fight bots</button>` +
-         `<button class="ghost" id="nxBack">${fromRace ? "Cancel" : "Back to results"}</button>`;
-    Race.ui.showOverlay(h);
+    tiles.push(tile("nxBots", "Fight bots", "Race the riders"));
+    tiles.push(tile("nxBack", fromRace ? "Cancel" : "Back to results", ""));
+    const shown = tiles.filter(Boolean), cols = shown.length <= 4 ? 2 : 3;     // 2x2 for four tiles, 3x2 for six
+    Race.ui.showOverlay(
+      `<h2>What next?</h2><div style="color:var(--mute);margin-bottom:12px">` +
+      (P.on ? `Quest ${P.lesson + 1}: ${l.n} ${stars(st.stars)}` : "Word training") + `</div>` +
+      `<div class="nxgrid" style="--cols:${cols}">${shown.join("")}</div>`);
     const on = (id, fn) => { const b = el(id); if (b) b.onclick = fn; };
     on("nxRepeat", go);
     on("nxNext",   () => showBrief(P.lesson + 1, () => showNext(fromRace)));
@@ -411,7 +508,6 @@ Race.fingers = (function () {
   /* ---------- controls ---------- */
   const rebuild = () => { if (!Race.state.running) Race.game.newRound(); };
   $("fgOn").onchange     = e => { P.on = e.target.checked; save(); refreshUI(); rebuild(); };
-  $("fgLesson").onchange = e => { P.lesson = +e.target.value; save(); refreshUI(); rebuild(); };
   $("fgHide").onchange   = e => { P.hide = e.target.checked; save(); refreshUI(); };
   $("fgTips").onclick    = () => { const b = $("fgTipsBox"); b.hidden = !b.hidden; };
   $("fgBoard").onclick   = () => { if (!Race.state.running) showBoard(() => Race.ui.hideOverlay()); };
@@ -424,12 +520,19 @@ Race.fingers = (function () {
   }, 1000);
 
   /* only show in practice mode; lock lesson controls while a race is running */
+  let lastPad = -1;
   function sync() {
     const solo = Race.mode === "solo";
     panel.style.display = solo ? "" : "none";
-    document.body.style.paddingBottom = solo ? panel.offsetHeight + 12 + "px" : "";
+    if (!Race.state.running) {                         // never resize anything while the player is typing
+      const h = solo ? panel.offsetHeight : 0;
+      if (Math.abs(h - lastPad) > 2) {
+        lastPad = h;
+        try { if (Race.state.text) Race.ui.fitText(); } catch (e) {}   // layout changed: refit the font so no text overflows
+      }
+    }
     const lock = !!Race.state.running;
-    $("fgOn").disabled = $("fgLesson").disabled = $("fgBoard").disabled = lock;
+    $("fgOn").disabled = $("fgBoard").disabled = lock;
   }
   const baseMode = Race.ui.applyMode;
   Race.ui.applyMode = function () {
@@ -442,6 +545,7 @@ Race.fingers = (function () {
 
   refreshUI();
   sync();
+  pull();                                                          // restore quest progress from the database
   if (F.active() && !Race.state.running) Race.game.newRound();    // saved setting: start with a lesson
   return F;
 })();

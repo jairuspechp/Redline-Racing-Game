@@ -85,27 +85,44 @@ Race.$("track").style.setProperty("--lane", lane + "px");
   setTypo(i, on)    { Race.$("t" + i).classList.toggle("show", on); },
   setRacing(on)     { Race.$("track").classList.toggle("racing", on); },
 
-  renderText() {
-  const { text, pos } = Race.state;
-  const cls = i => (i < pos ? "d" : i === pos ? "c" : "n");
-  const esc = c => (c === "&" ? "&amp;" : c === "<" ? "&lt;" : c === ">" ? "&gt;" : c);
-  let h = "", i = 0;
-  while (i < text.length) {
-    if (text[i] === " ") {                       // space = a wrap opportunity
-      h += `<span data-i="${i}" class="${cls(i)}"> </span>`;
-      i++;
-      continue;
-    }
-    h += '<span class="wd">';                    // a whole word, never split
-    while (i < text.length && text[i] !== " ") {
-      h += `<span data-i="${i}" class="${cls(i)}">${esc(text[i])}</span>`;
-      i++;
-    }
-    h += "</span>";
-  }
-  Race.$("text").innerHTML = h;
-},
+    renderText() {
+    const { text, pos } = Race.state;
+    const box = Race.$("text");
+    const cls = i => (i < pos ? "d" : i === pos ? "c" : "n");
+    const esc = c => (c === "&" ? "&amp;" : c === "<" ? "&lt;" : c === ">" ? "&gt;" : c);
 
+    if (box._src !== text) {                       // new passage: build it once
+      let h = "", i = 0;
+      while (i < text.length) {
+        if (text[i] === " ") {                     // space = a wrap opportunity
+          h += `<span data-i="${i}" class="${cls(i)}"> </span>`;
+          i++;
+          continue;
+        }
+        h += '<span class="wd">';                  // a whole word, never split
+        while (i < text.length && text[i] !== " ") {
+          h += `<span data-i="${i}" class="${cls(i)}">${esc(text[i])}</span>`;
+          i++;
+        }
+        h += "</span>";
+      }
+      box.innerHTML = h;
+      box._src = text;
+      box._spans = box.querySelectorAll("[data-i]");
+      box._pos = pos;
+      return;
+    }
+
+    /* same passage: only update the few characters whose state changed */
+    const from = Math.max(0, Math.min(box._pos, pos) - 1);
+    const to   = Math.min(text.length - 1, Math.max(box._pos, pos) + 1);
+    for (let i = from; i <= to; i++) {
+      const sp = box._spans[i], c = cls(i);
+      if (sp && sp.className !== c && !(sp.className === "w" && c === "c")) sp.className = c;
+    }
+    box._pos = pos;
+  },
+  
 flashWrong() {
   const s = Race.$("text").querySelector(`[data-i="${Race.state.pos}"]`);
   if (!s) return;
