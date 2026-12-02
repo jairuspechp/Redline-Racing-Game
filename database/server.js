@@ -24,60 +24,50 @@ if (!DB_DIR) throw new Error("schema.sql not found next to server.js or in a dat
 const ROOT = path.resolve(process.env.ROOT || [path.join(__dirname, ".."), path.join(__dirname, "..", ".."), __dirname]
   .find(d => fs.existsSync(path.join(d, "index.html"))) || path.join(__dirname, ".."));
 const DB_PATH = path.resolve(process.env.DB_FILE || path.join(DB_DIR, "redline.db"));
-const db     = new Database(DB_PATH);
-db.exec(fs.readFileSync(path.join(DB_DIR, "schema.sql"), "utf8"));
-try { db.exec("ALTER TABLE tournaments DROP COLUMN champion"); } catch (e) { /* already removed */ }
 
-/* existing databases: add the user_id column (fails harmlessly if it is already there) */
-try { db.exec("ALTER TABLE bot_races  ADD COLUMN user_id INTEGER REFERENCES users(id)"); } catch (e) {}
-try { db.exec("ALTER TABLE tournaments ADD COLUMN user_id INTEGER REFERENCES users(id)"); } catch (e) {}
-db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(Date.now());
+const db = new Database(DB_PATH);
 
-/* one-time repair: an older "users" table with the wrong columns blocks registration */
-(function () {
+/* ---------- database setup, in this order ----------
+   1. repair  - an EMPTY "users" table with the wrong columns is dropped; schema.sql recreates it
+   2. migrate - bring an OLD database up to the current shape (a new database skips all of these)
+   3. schema  - schema.sql creates whatever is missing: tables, indexes, views
+   Table layouts live in schema.sql only. When a table changes later, add an ALTER line below. */
+(function repairUsers() {
   const cols = db.prepare("PRAGMA table_info(users)").all().map(c => c.name);
-  if (cols.includes("password_salt")) return;                       // already correct
+  if (!cols.length || cols.includes("password_salt")) return;      // no table yet, or already correct
   const n = db.prepare("SELECT COUNT(*) AS n FROM users").get().n;
   if (n > 0) {
     console.warn("users table has " + n + " row(s) and different columns (" + cols.join(", ") + "); not touching it.");
     return;
   }
   db.exec("DROP TABLE IF EXISTS sessions; DROP TABLE users;");
-  db.exec(fs.readFileSync(path.join(DB_DIR, "schema.sql"), "utf8"));
-  console.log("Recreated the users table.");
+  console.log("Dropped an empty users table with the wrong columns; schema.sql recreates it.");
 })();
 
-/* ---------- guests + practice runs (migrations) ---------- */
-try { db.exec("ALTER TABLE users ADD COLUMN is_guest INTEGER NOT NULL DEFAULT 0"); } catch (e) {}
-try { db.exec("ALTER TABLE users ADD COLUMN nickname TEXT"); } catch (e) {}
-db.exec(`CREATE TABLE IF NOT EXISTS practice_runs (
-  id         INTEGER PRIMARY KEY AUTOINCREMENT,
-  user_id    INTEGER NOT NULL REFERENCES users(id),
-  player     TEXT NOT NULL,
-  level      TEXT NOT NULL,
-  time_ms    INTEGER NOT NULL,
-  wpm        INTEGER NOT NULL DEFAULT 0,
-  accuracy   INTEGER NOT NULL DEFAULT 0,
-  chars      INTEGER NOT NULL DEFAULT 0,
-  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-)`);
-/* finger training: which quest a run belonged to (older databases get the columns added) */
-try { db.exec("ALTER TABLE practice_runs ADD COLUMN training TEXT NOT NULL DEFAULT 'words'"); } catch (e) {}   // 'words' | 'finger'
-try { db.exec("ALTER TABLE practice_runs ADD COLUMN quest_no INTEGER"); } catch (e) {}
-try { db.exec("ALTER TABLE practice_runs ADD COLUMN quest_name TEXT"); } catch (e) {}
-try { db.exec("ALTER TABLE practice_runs ADD COLUMN passed INTEGER NOT NULL DEFAULT 0"); } catch (e) {}
-/* one row per user and quest: tries, best result, stars */
-db.exec(`CREATE TABLE IF NOT EXISTS finger_progress (
-  user_id    INTEGER NOT NULL REFERENCES users(id),
-  quest_no   INTEGER NOT NULL,
-  tries      INTEGER NOT NULL DEFAULT 0,
-  best_wpm   INTEGER NOT NULL DEFAULT 0,
-  best_acc   INTEGER NOT NULL DEFAULT 0,
-  stars      INTEGER NOT NULL DEFAULT 0,
-  passed     INTEGER NOT NULL DEFAULT 0,
-  updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  PRIMARY KEY (user_id, quest_no)
-)`);
+function migrate(sql) {
+  try { db.exec(sql); }
+  catch (e) {                                                       // "already done" is normal; anything else is shown
+    if (!/duplicate column|no such (table|column)/i.test(e.message))
+      console.warn("Migration failed:", sql, "->", e.message);
+  }
+}
+migrate("ALTER TABLE tournaments DROP COLUMN champion");
+migrate("ALTER TABLE tournaments ADD COLUMN user_id INTEGER REFERENCES users(id)");
+migrate("ALTER TABLE bot_races   ADD COLUMN user_id INTEGER REFERENCES users(id)");
+migrate("ALTER TABLE users ADD COLUMN is_guest INTEGER NOT NULL DEFAULT 0");
+migrate("ALTER TABLE users ADD COLUMN nickname TEXT");
+migrate("ALTER TABLE practice_runs DROP COLUMN level");              // practice has no levels
+migrate("ALTER TABLE practice_runs ADD COLUMN training TEXT NOT NULL DEFAULT 'words'");
+migrate("ALTER TABLE practice_runs ADD COLUMN quest_no INTEGER");
+migrate("ALTER TABLE practice_runs ADD COLUMN quest_name TEXT");
+migrate("ALTER TABLE practice_runs ADD COLUMN passed INTEGER NOT NULL DEFAULT 0");
+
+db.exec(fs.readFileSync(path.join(DB_DIR, "schema.sql"), "utf8"));
+
+if (db.prepare("PRAGMA table_info(practice_runs)").all().some(c => c.name === "level"))
+  console.warn("practice_runs still has a level column and could not drop it: practice saves will fail.");
+
+db.prepare("DELETE FROM sessions WHERE expires_at < ?").run(Date.now());
 
 /* Deletes a guest and everything they saved. Only ever touches rows of guest users. */
 function purgeGuest(id) {
@@ -212,10 +202,10 @@ function savePractice(b, user) {
   const wpm = int(b.wpm) || 0, acc = int(b.accuracy) || 0, passed = b.passed ? 1 : 0;
   const stars = passed ? Math.min(3, Math.max(1, int(b.stars) || 1)) : 0;   // star rules live in fingers.js
   return tx(() => {
-    const r = db.prepare(
-      `INSERT INTO practice_runs (user_id, player, level, time_ms, wpm, accuracy, chars, training, quest_no, quest_name, passed)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(user.id, user.username, str(b.level, 20) || "?", t, wpm, acc, int(b.chars) || 0,
+        const r = db.prepare(
+      `INSERT INTO practice_runs (user_id, player, time_ms, wpm, accuracy, chars, training, quest_no, quest_name, passed)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(user.id, user.username, t, wpm, acc, int(b.chars) || 0,
           training, quest, quest ? str(b.questName, 60) : null, passed);
     if (quest) {                                   // finger training: keep the per-quest summary up to date
       db.prepare(
@@ -320,6 +310,7 @@ http.createServer((req, res) => {
   });
 }).listen(PORT, () => {
   console.log("Redline is running:");
+  console.log("  Tables:           " + db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map(r => r.name).join(", "));
   console.log("  Game (open this): http://localhost:" + PORT + "/login.html");
   console.log("  API:              http://localhost:" + PORT + "/api/health");
   console.log("  Game files from:  " + ROOT);

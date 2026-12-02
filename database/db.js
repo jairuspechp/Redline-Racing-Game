@@ -141,7 +141,6 @@ Race.db = (function () {
     const meta = (Race.fingers && Race.fingers.runMeta) ? Race.fingers.runMeta() : { training: "words" };
     return post("/practice-runs", {
       player: D.player(),
-      level: info.lvl || "?",
       timeMs: Math.round(s.playerMs),
       wpm: info.wpm || 0,
       accuracy: info.acc || 0,
