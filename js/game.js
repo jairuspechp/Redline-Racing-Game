@@ -31,8 +31,8 @@ Race.game = {
 
     /* Time the player has used: finished time, the fixed limit, or (practice) time until stopped. */
   elapsed() {
-    const s = Race.state;
-    return s.done ? s.playerMs : s.timeLimit ? s.timeLimit : (s.endMs || performance.now() - s.t0);
+  const s = Race.state;
+  return s.done ? s.playerMs : (s.endMs || (s.running ? performance.now() - s.t0 : 0));
   },
 
   fmtTime(ms) {
@@ -42,7 +42,9 @@ Race.game = {
 
   resetRound() {
     const s = Race.state;
-    s.timeLimit = Race.mode === "solo" ? 0 : Race.isShort ? 60000 : 120000;   
+    s.timeLimit = Race.mode === "solo"
+  ? (Race.fingers && Race.fingers.active() && Race.fingers.timeLimit ? Race.fingers.timeLimit() : 0)
+  : Race.isShort ? 60000 : 120000;   
     s.pos = 0; s.errs = 0; s.keys = 0; s.finished = [];
     s.done = false; s.playerMs = 0; s.shown = 0; s.endMs = 0;
     s.saved = false; s.recRes = null;
@@ -62,26 +64,27 @@ Race.game = {
   },
 
   tickTimer() {
-    const s = Race.state;
-    if (!s.running) return;
+  const s = Race.state;
+  if (!s.running) return;
 
-    if (!s.timeLimit) {                       // practice: stopwatch, never times out
-      Race.game.renderTimer(s.done ? s.playerMs : performance.now() - s.t0, true);
-      return;
-    }
-    const left = s.t0 + s.timeLimit - performance.now();
-    if (left <= 0) {
-      Race.game.renderTimer(0);
-      Race.game.end(true);
-      return;
-    }
-    Race.game.renderTimer(s.timeLimit, !s.timeLimit);
-    Race.game.checkAllDone();
-    if (s.running && s.done && s.finished.length !== s.shown) {
-      const t = Race.$("rtable");
-        if (t) { t.innerHTML = Race.game.tableHtml(false); s.shown = s.finished.length; }
-     }
-  },
+  if (!s.timeLimit) {                       // practice stopwatch: counts up, never times out
+    Race.game.renderTimer(s.done ? s.playerMs : performance.now() - s.t0, true);
+    return;
+  }
+
+  const left = s.t0 + s.timeLimit - performance.now();
+  if (left <= 0) {
+    Race.game.renderTimer(0, false);
+    Race.game.end(true);
+    return;
+  }
+  Race.game.renderTimer(left, false);       // was: renderTimer(s.timeLimit, ...)  <- the bug
+  Race.game.checkAllDone();
+  if (s.running && s.done && s.finished.length !== s.shown) {
+    const t = Race.$("rtable");
+    if (t) { t.innerHTML = Race.game.tableHtml(false); s.shown = s.finished.length; }
+  }
+},
 
   finishSoon() {
   const s = Race.state;

@@ -155,7 +155,13 @@ Race.fingers = (function () {
     if (l.kind === "speed") return sentences(l.len);
     return drill(l);
   };
+  
   F.active = () => P.on && Race.mode === "solo";
+
+  F.timeLimit = () => {
+  const l = LESSONS[P.lesson];
+  return l ? Math.ceil(l.len / 5 / 10 * 60) * 1000 : 0;   // example: allow time for a 10 WPM minimum
+};
 
   /* ---------- panel ---------- */
   const css = document.createElement("style");

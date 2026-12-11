@@ -22,11 +22,23 @@
       </svg>
       <span class="word">REDLINE<small>Typing Race</small></span>
     </a>
-    <div id="who" style="margin-left:auto;display:flex;gap:10px;align-items:center;position:relative;z-index:10">
-      <span id="whoName"></span>
-      <button id="logout" type="button">Log Out</button>
-    </div>
-  </header>
+    <div class="acct" id="acct">
+  <button type="button" class="acct-btn" id="acctBtn" aria-haspopup="true" aria-expanded="false" aria-label="Account details">
+    <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+      <circle cx="12" cy="8" r="4" fill="none" stroke="currentColor" stroke-width="2"/>
+      <path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+    </svg>
+  </button>
+  <div class="acct-menu" role="menu">
+    <div class="acct-head">
+        <small>Account details</small>
+      <b id="whoName"></b>
+     </div>
+        <a role="menuitem" class="acct-item" id="profileLink" href="profile.html">Profile</a>
+      <button role="menuitem" class="acct-item out" id="logout" type="button">Log out</button>
+     </div>
+  </div> 
+</header>
 
   <section class="hero">
     <h1>Type fast.<br><span>Ride faster.</span></h1>
@@ -86,15 +98,43 @@
 
 <script>
   /* Account bar: signed in -> name + Log out; not signed in -> Sign in. */
-    (function () {
-      var out = document.getElementById("logout"), nm = document.getElementById("whoName");
-      if (Auth.mode()) {
-        nm.textContent = Auth.name() + (Auth.isAccount() ? "" : " (guest)");
-        out.textContent = "Log out";
-      } else {
-        out.textContent = "Sign in";
-      }
-    })();
+    /* Account bar: signed in -> avatar dropdown; not signed in -> Sign in. */
+(function () {
+  var acct = document.getElementById("acct"),
+      btn = document.getElementById("acctBtn"),
+      out = document.getElementById("logout"),
+      nm = document.getElementById("whoName"),
+      prof = document.getElementById("profileLink");
+
+  if (Auth.mode()) {
+    nm.textContent = Auth.name() + (Auth.isAccount() ? "" : " (guest)");
+    if (!Auth.isAccount()) prof.style.display = "none";   // guests have no profile
+
+    out.addEventListener("click", function () {
+      /* Guests lose their records on logout (Auth.logout wipes them), so confirm first */
+      if (!Auth.isAccount() &&
+          !confirm("Leaving as a guest erases your records on this browser. Continue?")) return;
+      Auth.logout();                                      // clears session, then goes to index.html
+    });
+  } else {
+    nm.textContent = "Not signed in";
+    prof.style.display = "none";
+    out.textContent = "Sign in";
+    out.classList.remove("out");
+    out.addEventListener("click", function () { location.href = "login.html"; });
+  }
+
+  /* Tap support for touch screens (hover doesn't exist there) */
+  btn.addEventListener("click", function (e) {
+    e.stopPropagation();
+    var open = acct.classList.toggle("open");
+    btn.setAttribute("aria-expanded", open);
+  });
+  document.addEventListener("click", function () {
+    acct.classList.remove("open");
+    btn.setAttribute("aria-expanded", "false");
+  });
+})();
 
   /* The menu is public, but starting any game needs a login or a guest session. */
   document.querySelectorAll("a.go").forEach(function (a) {
