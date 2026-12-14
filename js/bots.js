@@ -52,7 +52,10 @@ Race.bots = {
         i: i + 1,
         name: b.n,
         target: sp[i].wpm,                       // used to label the bot's level
-        base: 12 / sp[i].wpm * 1000,             // ms per keystroke at target speed
+        base: 12 / sp[i].wpm * 1000 / (sp[i].boost || 1),   // ms per keystroke at target speed (boost: makes up time lost fixing typos)
+        floor: sp[i].floor || 0,                 // rank bots: never type slower than this many WPM
+        ceil: sp[i].ceil || 0,                   // rank bots: never type faster than this many WPM
+        rankName: sp[i].rankName || "",          // rank bots: shown instead of Easy/Medium/Hard/Insane
         err: sp[i].err * (0.85 + Math.random() * 0.3),
         pos: 0, wrong: 0, fixing: false, t: 0,
         keys: 0, errs: 0, ms: 0, fin: false,
@@ -84,7 +87,32 @@ Race.bots = {
   step(b) {
     const s = Race.state;
     if (!s.running) return;
-    let d = b.base * (0.55 + Math.random() * 0.9) / Race.bots.paceMult(b);
+    const pm = Race.bots.paceMult(b);
+    let d = b.base * (0.55 + Math.random() * 0.9) / pm;
+
+    /* Rank band (tournament bots only). A bot's final WPM must land between floor (the rank minimum)
+       and ceil (the rank maximum), whatever its profile, typos or luck:
+       - floor: work out the latest time the bot can finish and still average above the floor; if it is
+         behind that schedule, type faster until it is back on it.
+       - ceil: never be further along than the maximum speed allows at this moment. */
+    let careful = false;                                             // true = no NEW typos this keystroke
+    if (b.floor || b.ceil) {
+      const len = s.text.length, el = performance.now() - s.t0;
+      if (b.ceil) {                                                  // too fast for the rank maximum: wait, then try again
+        const earliest = (b.pos + 1) / 5 / b.ceil * 60000;
+        if (el < earliest) { b.t = setTimeout(() => Race.bots.step(b), earliest - el + 2); return; }
+      }
+      if (b.floor && el > 2500 && b.pos < len) {
+        const rate = b.floor * 1.06 * 5 / 60000;                      // characters per ms that the floor requires
+        const endBy = Math.min(len / rate, s.timeLimit || Infinity);  // the bot's race is over by then (finished or out of time)
+        const goal = Math.min(len, endBy * rate) - b.pos;             // characters still to type to be above the floor at that point
+        const need = goal > 0 ? (endBy - el) / goal : Infinity;       // ms per character
+        const mean = b.base / pm;                                     // average delay at the current pace (not this keystroke's random one)
+        const nat = mean * (1 + b.err * 2.81) + b.err * 475;          // what a character costs at that pace, typos included
+        if (need < nat * 1.15) careful = true;                        // thin on time: a typo now could drop it under the floor
+        if (need < nat) d *= Math.max(0.3, need / nat);
+      }
+    }
 
     if (b.wrong > 0) {
       if (!b.fixing && b.wrong < 3 && Math.random() < .45) {
@@ -94,7 +122,7 @@ Race.bots = {
         b.wrong--; d *= .7;
         if (!b.wrong) b.fixing = false;
       }
-    } else if (Math.random() < b.err) {
+    } else if (!careful && Math.random() < b.err) {
       b.wrong = 1; b.keys++; b.errs++;
     } else {
       b.pos++; b.keys++;
@@ -122,7 +150,7 @@ Race.bots = {
 
     let li = 0;                                   // level closest to this bot's speed
     L.forEach((l, k) => { if (Math.abs(l.wpm - b.target) < Math.abs(L[li].wpm - b.target)) li = k; });
-    b.lvl = L[li].n;
+    b.lvl = b.rankName || L[li].n;
 
     const best = Race.bots.best;
     best[b.name] = Math.max(best[b.name] || 0, b.wpm);

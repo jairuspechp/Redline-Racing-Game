@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Redline Typing Race</title>
+<link rel="icon" type="image/svg+xml" href="img/logo.svg">
 <link rel="stylesheet" href="css/base.css">
 <link rel="stylesheet" href="css/track.css">
 <link rel="stylesheet" href="css/typing.css">
@@ -15,20 +16,26 @@
 <body>
 <main>
   <header class="top">
-    <div>
-      <h1><a class="brand" href="index.html" title="Back to menu">Redline <span>Typing Race</span></a></h1>
-      <p class="sub">Type the passage faster than the other riders.</p>
+    <div class="brandrow">
+      <a class="ghost back" id="backBtn" href="index.html" title="Back to the landing page">&larr; Back</a>
+      <a class="brandlogo" href="index.html" title="Back to the landing page"><img src="img/logo.svg" alt="Redline logo" width="42" height="42"></a>
+      <div>
+        <h1><a class="brand" href="index.html" title="Back to menu">Redline <span>Typing Race</span></a></h1>
+        <p class="sub">Type the passage faster than the other riders.</p>
+      </div>
     </div>
     <div class="bar">
-      <div class="seg" id="modeSw" role="group" aria-label="Mode">
-         <button data-m="solo">Practice solo</button>
-         <button data-m="bots">Fight bots</button> </div>
-         <button class="ghost" id="hist">Records</button>
-    <div class="diff" id="diff" role="group" aria-label="Difficulty"></div>
+      <div class="trainbtns" id="trainBtns">
+        <button class="ghost" id="btnFinger" type="button">Finger training</button>
+        <button class="ghost" id="btnWords" type="button">Word training</button>
+        <button class="ghost" id="btnPosture" type="button">Posture &amp; safety</button>
+      </div>
+      <button class="ghost" id="hist">Records</button>
       <button class="go" id="start">Start race</button>
     </div>
   </header>
 
+  <div class="questbar" id="questBar" aria-live="polite"></div>
   <div class="track" id="track"></div>
 
   <div class="stats">
@@ -47,6 +54,7 @@
 
 <!-- Load order matters: each file adds to the shared Race namespace. -->
 <script src="js/config.js"></script>
+<script src="js/ranks-config.js"></script>
 <script src="js/text.js"></script>
 <script src="js/bike.js"></script>
 <script src="js/ui.js"></script>
@@ -57,5 +65,6 @@
 <script src="js/main.js"></script>
 <script src="js/records.js"></script>
 <script src="js/fingers.js"></script>
+<script src="js/rank.js"></script>   <!-- keep LAST: it hooks the game for the rank calibration test -->
 </body>
 </html>

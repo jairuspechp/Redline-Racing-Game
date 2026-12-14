@@ -25,6 +25,9 @@ const ROOT = path.resolve(process.env.ROOT || [path.join(__dirname, ".."), path.
   .find(d => fs.existsSync(path.join(d, "index.html"))) || path.join(__dirname, ".."));
 const DB_PATH = path.resolve(process.env.DB_FILE || path.join(DB_DIR, "redline.db"));
 
+/* Rank rules are shared with the browser: js/ranks-config.js is the single source of truth. */
+const Ranks = require(path.join(ROOT, "js", "ranks-config.js"));
+
 const db = new Database(DB_PATH);
 
 /* ---------- database setup, in this order ----------
@@ -56,6 +59,7 @@ migrate("ALTER TABLE tournaments ADD COLUMN user_id INTEGER REFERENCES users(id)
 migrate("ALTER TABLE bot_races   ADD COLUMN user_id INTEGER REFERENCES users(id)");
 migrate("ALTER TABLE users ADD COLUMN is_guest INTEGER NOT NULL DEFAULT 0");
 migrate("ALTER TABLE users ADD COLUMN nickname TEXT");
+migrate("ALTER TABLE users ADD COLUMN rank_level INTEGER NOT NULL DEFAULT 0");
 migrate("ALTER TABLE practice_runs DROP COLUMN level");              // practice has no levels
 migrate("ALTER TABLE practice_runs ADD COLUMN training TEXT NOT NULL DEFAULT 'words'");
 migrate("ALTER TABLE practice_runs ADD COLUMN quest_no INTEGER");
@@ -74,7 +78,7 @@ function purgeGuest(id) {
   const g = db.prepare("SELECT 1 FROM users WHERE id = ? AND is_guest = 1").get(id);
   if (!g) return;
   tx(() => {
-    for (const t of ["practice_runs", "finger_progress", "bot_races", "tournaments", "sessions"])
+    for (const t of ["practice_runs", "finger_progress", "bot_races", "tournaments", "calibrations", "sessions"])
       db.prepare(`DELETE FROM ${t} WHERE user_id = ?`).run(id);
     db.prepare("DELETE FROM users WHERE id = ? AND is_guest = 1").run(id);
   });
@@ -92,6 +96,42 @@ function tx(fn) {
   db.exec("BEGIN");
   try { const r = fn(); db.exec("COMMIT"); return r; }
   catch (e) { db.exec("ROLLBACK"); throw e; }
+}
+
+/* ---------- ranks ---------- */
+/* Rank = stored level (earned through calibration) + tournament wins (counted from the tournaments table). */
+function rankStatus(userId) {
+  const u = db.prepare("SELECT rank_level FROM users WHERE id = ?").get(userId);
+  const wins = db.prepare("SELECT COUNT(*) AS n FROM tournaments WHERE user_id = ? AND player_place = 1").get(userId).n;
+  return Ranks.status(u ? u.rank_level : 0, wins);
+}
+
+/* The calibration test. The browser sends what happened (characters typed, time, keystrokes, mistakes);
+   the server works out WPM and accuracy itself, checks the player has enough wins, and promotes ONE rank. */
+function calibrate(b, user) {
+  if (user.guest) throw fail(403, "Create an account to earn ranks");
+  const st = rankStatus(user.id);
+  if (st.maxed) throw bad("You are already at the top rank");
+  if (!st.calibrationReady)
+    throw bad("You need " + st.winsToNext + " more tournament win" + (st.winsToNext === 1 ? "" : "s") +
+              " before you can calibrate for " + st.next.name);
+
+  const chars = int(b.chars), ms = int(b.timeMs), keys = int(b.keys), errs = int(b.errs);
+  if ([chars, ms, keys, errs].some(v => v === null || v < 0)) throw bad("Invalid calibration result");
+  if (keys < chars || errs > keys) throw bad("Invalid calibration result");
+  if (ms < 1000 || ms > (Ranks.CAL_SECONDS + 5) * 1000) throw bad("Calibration time out of range");
+  const wpm = Math.round(chars / 5 / (ms / 60000));
+  if (wpm > 350) throw bad("Calibration result is not believable");
+  const accuracy = keys ? Math.round((keys - errs) / keys * 100) : 0;
+
+  const passed = wpm >= st.next.calWpm && accuracy >= st.next.calAcc ? 1 : 0;
+  tx(() => {
+    db.prepare("INSERT INTO calibrations (user_id, target_level, wpm, accuracy, passed) VALUES (?, ?, ?, ?, ?)")
+      .run(user.id, st.next.level, wpm, accuracy, passed);
+    if (passed) db.prepare("UPDATE users SET rank_level = ? WHERE id = ? AND rank_level = ?")
+      .run(st.next.level, user.id, st.level);
+  });
+  return { passed: !!passed, wpm, accuracy, needWpm: st.next.calWpm, needAcc: st.next.calAcc, rank: rankStatus(user.id) };
 }
 
 /* ---------- accounts ---------- */
@@ -131,7 +171,7 @@ function register(b) {
   const salt = crypto.randomBytes(16).toString("hex");
   const r = db.prepare("INSERT INTO users (username, password_salt, password_hash) VALUES (?, ?, ?)")
     .run(username, salt, hashPw(password, salt));
-  return { token: newSession(Number(r.lastInsertRowid)), username };
+  return { token: newSession(Number(r.lastInsertRowid)), username, rank: rankStatus(Number(r.lastInsertRowid)) };
 }
 
 const failures = new Map();                         // "ip|username" -> { n, until }
@@ -146,7 +186,7 @@ function login(b, ip) {
     throw fail(401, "Wrong username or password");
   }
   failures.delete(key);
-  return { token: newSession(u.id), username: u.username };
+  return { token: newSession(u.id), username: u.username, rank: rankStatus(u.id) };
 }
 
 /* A guest is a temporary user: random name, random password nobody knows, deleted on logout. */
@@ -237,8 +277,17 @@ const routes = [
       else if (c.user) db.prepare("DELETE FROM sessions WHERE token_hash = ?").run(sha(c.user.token));
       return { ok: true }; }],
   ["GET",  /^\/api\/me$/,                        (m, u, body, c) => ({ username: needUser(c).username })],
+  ["GET",  /^\/api\/rank$/,                      (m, u, body, c) => {
+      const me = needUser(c);
+      return me.guest ? { ...Ranks.status(0, 0), guest: true } : rankStatus(me.id); }],
+  ["GET",  /^\/api\/calibrations$/,              (m, u, body, c) => db.prepare(
+      "SELECT target_level, wpm, accuracy, passed, created_at FROM calibrations WHERE user_id = ? ORDER BY id DESC LIMIT ?"
+    ).all(needUser(c).id, Math.min(limit(u), 10))],
+  ["POST", /^\/api\/calibration$/,               (m, u, body, c) => calibrate(body, needUser(c))],
   ["POST", /^\/api\/bot-races$/,                 (m, u, body, c) => ({ id: saveBotRace(body, needUser(c)) })],
-  ["POST", /^\/api\/tournaments$/,               (m, u, body, c) => ({ id: saveTournament(body, needUser(c)) })],
+  ["POST", /^\/api\/tournaments$/,               (m, u, body, c) => {
+      const me = needUser(c);
+      return { id: saveTournament(body, me), rank: me.guest ? Ranks.status(0, 0) : rankStatus(me.id) }; }],
   ["POST", /^\/api\/practice-runs$/,             (m, u, body, c) => ({ id: savePractice(body, needUser(c)) })],
   ["GET",  /^\/api\/practice-runs$/,             (m, u, body, c) => db.prepare(
       "SELECT * FROM practice_runs WHERE user_id = ? ORDER BY id DESC LIMIT ?").all(needUser(c).id, limit(u))],

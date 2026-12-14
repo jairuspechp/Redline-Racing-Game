@@ -4,24 +4,24 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Redline | Typing Race</title>
+<link rel="icon" type="image/svg+xml" href="img/logo.svg">
 <link rel="stylesheet" href="css/landing.css">
+<script src="js/config.js"></script>
+<script src="js/ranks-config.js"></script>
 <script src="js/records.js"></script>
 <script src="database/auth.js"></script>
+<script src="js/rank.js"></script>
 <script>Auth.require(); Auth.verify();</script>
 
 </head>
-<body>
-<div class="wrap">
+<body class="fit">
+<div class="wrap" id="wrap">
   <header class="nav">
     <a class="logo" href="index.html" aria-label="Redline Typing Race">
-      <svg viewBox="0 0 48 48" width="44" height="44" aria-hidden="true">
-        <path d="M11.27 36.73A18 18 0 1 1 39.59 15" fill="none" stroke="#8b92a1" stroke-width="4" stroke-linecap="round"/>
-        <path d="M39.59 15A18 18 0 0 1 36.73 36.73" fill="none" stroke="#e5383b" stroke-width="4" stroke-linecap="round"/>
-        <path d="M24 24L37 21.7" stroke="#ff9f1c" stroke-width="3" stroke-linecap="round"/>
-        <circle cx="24" cy="24" r="3" fill="#ff9f1c"/>
-      </svg>
+      <img src="img/logo.svg" alt="" width="44" height="44">
       <span class="word">REDLINE<small>Typing Race</small></span>
     </a>
+    <a class="nav-rank" id="navRank" href="profile.html" title="Your rank: open your profile" hidden></a>
     <div class="acct" id="acct">
   <button type="button" class="acct-btn" id="acctBtn" aria-haspopup="true" aria-expanded="false" aria-label="Account details">
     <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
@@ -33,6 +33,7 @@
     <div class="acct-head">
         <small>Account details</small>
       <b id="whoName"></b>
+      <div class="acct-rank" id="whoRank"></div>
      </div>
         <a role="menuitem" class="acct-item" id="profileLink" href="profile.html">Profile</a>
       <button role="menuitem" class="acct-item out" id="logout" type="button">Log out</button>
@@ -41,8 +42,10 @@
 </header>
 
   <section class="hero">
-    <h1>Type fast.<br><span>Ride faster.</span></h1>
-    <p>Race a pack of computer riders, or sharpen your speed alone. Every correct key moves your bike down the track.</p>
+    <div class="hero-text">
+      <h1>Type fast.<br><span>Ride faster.</span></h1>
+      <p>Race a pack of computer riders, or sharpen your speed alone. Every correct key moves your bike down the track.</p>
+    </div>
 
     <div class="lanes" aria-hidden="true">
       <div class="l"><i style="--c:#ff9f1c;--t:5s"></i></div>
@@ -54,36 +57,17 @@
   <section class="modes">
     <article class="card">
       <h2>Race the bots</h2>
-      <p>Take on 1 to 10 computer riders. Finish the passage before they do and before time runs out.</p>
-      <div class="lv" id="lv" role="group" aria-label="Bot difficulty">
-        <button data-i="0">Easy</button>
-        <button data-i="1" class="on">Medium</button>
-        <button data-i="2">Hard</button>
-        <button data-i="3">Insane</button>
-      </div>
-      <a class="go" id="goBots" href="race.html?mode=bots&amp;lvl=1">Start match</a>
+      <button type="button" class="go" data-mode="bots">Start match</button>
     </article>
 
     <article class="card">
       <h2>Practice solo</h2>
-      <p>No bots, no pressure. Just you and the passage. Check your words per minute and accuracy.</p>
-      <ul>
-        <li>Same passages as the race</li>
-        <li>Live WPM, accuracy and timer</li>
-      </ul>
-      <a class="go alt" href="race.html?mode=solo">Start practice</a>
+      <button type="button" class="go alt" data-mode="solo">Start practice</button>
     </article>
 
     <article class="card">
       <h2>Tournament</h2>
-      <p>Start with 10 bots and you. Anyone who doesn't finish before time runs out is eliminated, and if everyone finishes, the last one is out. One champion is left.</p>
-      <div class="lv" id="lvT" role="group" aria-label="Tournament difficulty">
-        <button data-i="0">Easy</button>
-        <button data-i="1" class="on">Medium</button>
-        <button data-i="2">Hard</button>
-        <button data-i="3">Insane</button>
-      </div>
-      <a class="go" id="goTour" href="race.html?mode=bots&amp;lvl=1&amp;tournament=1">Start tournament</a>
+      <button type="button" class="go" data-mode="tournament">Start tournament</button>
     </article>
   </section>
 
@@ -94,6 +78,22 @@
   </section>
 
   <footer>Tip: click the passage if typing does not register. A wrong key will not move you forward.</footer>
+</div>
+
+<div class="modal" id="modal" hidden>
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="mTitle">
+    <button type="button" class="x" id="mClose" aria-label="Close">&times;</button>
+    <div class="m-top">
+      <h2 id="mTitle"></h2>
+      <p id="mText"></p>
+      <ul id="mList"></ul>
+    </div>
+    <div class="m-diff" id="mDiff">
+      <div class="m-label">Choose difficulty</div>
+      <div class="lv" id="mLevels" role="group" aria-label="Difficulty"></div>
+    </div>
+    <button type="button" class="go" id="mGo"></button>
+  </div>
 </div>
 
 <script>
@@ -124,6 +124,18 @@
     out.addEventListener("click", function () { location.href = "login.html"; });
   }
 
+  /* Rank badge: shown from the saved copy at once, then updated from the server. */
+  function paintRank() {
+    if (!Auth.isAccount()) return;
+    var st = Race.rank.current(), pill = document.getElementById("navRank");
+    pill.innerHTML = Race.rank.pill(st);
+    pill.hidden = false;
+    document.getElementById("whoRank").innerHTML = Race.rank.pill(st) +
+      ' <small style="color:var(--mute)">' + st.wins + " win" + (st.wins === 1 ? "" : "s") + "</small>";
+  }
+  paintRank();
+  Race.rank.refresh().then(paintRank);
+
   /* Tap support for touch screens (hover doesn't exist there) */
   btn.addEventListener("click", function (e) {
     e.stopPropagation();
@@ -136,27 +148,93 @@
   });
 })();
 
-  /* The menu is public, but starting any game needs a login or a guest session. */
-  document.querySelectorAll("a.go").forEach(function (a) {
-    a.addEventListener("click", function (e) {
-      if (Auth.mode()) return;
-      e.preventDefault();
-      location.href = "login.html?next=" + encodeURIComponent(a.getAttribute("href"));
-    });
+  /* Start buttons open a popup: it explains the mode and, for bot games, asks for the difficulty. */
+  var MODES = {
+    bots: {
+      title: "Race the bots",
+      text: "Take on 1 to 10 computer riders. Finish the passage before they do and before time runs out.",
+      list: [], diff: true, go: "Start match",
+      url: function (l) { return "race.html?mode=bots&lvl=" + l; }
+    },
+    solo: {
+      title: "Practice solo",
+      text: "No bots, no pressure. Just you and the passage. Check your words per minute and accuracy.",
+      list: ["Same passages as the race", "Live WPM, accuracy and timer"], diff: false, go: "Start practice",
+      url: function () { return "race.html?mode=solo"; }
+    },
+    tournament: {
+      title: "Tournament",
+      text: "Start with 10 bots and you. Anyone who doesn't finish before time runs out is eliminated, and if everyone finishes, the last one is out. One champion is left.",
+      /* no difficulty choice: the bots race at the speed of YOUR rank */
+      list: function () {
+        var st = Race.rank.current();
+        if (!Auth.isAccount())
+          return ["Guests always race <b>Rookie</b> bots (" + Race.rank.botRange(st) + ")",
+                  "Create an account to earn ranks by winning tournaments"];
+        var items = ["Your rank: " + Race.rank.pill(st) + " &middot; " + st.wins + " tournament win" + (st.wins === 1 ? "" : "s"),
+                     "Bots race at <b>" + Race.rank.botRange(st) + "</b>, never slower than your rank's minimum"];
+        if (st.maxed) items.push("You are at the top rank");
+        else if (st.calibrationReady) items.push("&#127919; <b>" + st.next.name + "</b> calibration unlocked: <a href=\"race.html?calibrate=1\" style=\"color:var(--sun)\">take it now</a>");
+        else items.push(st.winsToNext + " more win" + (st.winsToNext === 1 ? "" : "s") + " to unlock the " + st.next.name + " calibration");
+        return items;
+      },
+      diff: false, solid: true, go: "Start tournament",
+      url: function () { return "race.html?mode=bots&tournament=1"; }
+    }
+  };
+
+  var modal = document.getElementById("modal"),
+      levels = document.getElementById("mLevels"),
+      goBtn = document.getElementById("mGo"),
+      cur = null, lvl = 1, opener = null;
+
+  function paintLevels() {
+    levels.innerHTML = Race.LEVELS.map(function (l, i) {
+      return '<button type="button" data-i="' + i + '"' + (i === lvl ? ' class="on" aria-pressed="true"' : ' aria-pressed="false"') + '>' +
+             l.n + '<small>bots ~' + l.wpm + ' WPM</small></button>';
+    }).join("");
+  }
+
+  function openModal(key, from) {
+    cur = MODES[key]; lvl = 1; opener = from;
+    document.getElementById("mTitle").textContent = cur.title;
+    document.getElementById("mText").textContent = cur.text;
+    var items = typeof cur.list === "function" ? cur.list() : cur.list;
+    document.getElementById("mList").innerHTML = items.map(function (t) { return "<li>" + t + "</li>"; }).join("");
+    document.getElementById("mList").hidden = !items.length;
+    document.getElementById("mDiff").hidden = !cur.diff;
+    goBtn.textContent = cur.go;
+    goBtn.classList.toggle("alt", !cur.diff && !cur.solid);
+    if (cur.diff) paintLevels();
+    modal.hidden = false;
+    goBtn.focus();
+  }
+
+  function closeModal() {
+    modal.hidden = true;
+    if (opener) opener.focus();
+  }
+
+  document.querySelectorAll("button.go[data-mode]").forEach(function (b) {
+    b.addEventListener("click", function () { openModal(b.dataset.mode, b); });
   });
 
-  /* Difficulty chips only change the link of their own card's button. */
-  function wireChips(groupId, linkId, base) {
-    var g = document.getElementById(groupId), a = document.getElementById(linkId);
-    g.addEventListener("click", function (e) {
-      var b = e.target.closest("button");
-      if (!b) return;
-      g.querySelectorAll("button").forEach(function (x) { x.classList.toggle("on", x === b); });
-      a.href = base + b.dataset.i + (linkId === "goTour" ? "&tournament=1" : "");
-    });
-  }
-  wireChips("lv", "goBots", "race.html?mode=bots&lvl=");
-  wireChips("lvT", "goTour", "race.html?mode=bots&lvl=");
+  levels.addEventListener("click", function (e) {
+    var b = e.target.closest("button");
+    if (!b) return;
+    lvl = +b.dataset.i;
+    paintLevels();
+  });
+
+  goBtn.addEventListener("click", function () {
+    var url = cur.url(lvl);
+    /* The menu is public, but starting any game needs a login or a guest session. */
+    location.href = Auth.mode() ? url : "login.html?next=" + encodeURIComponent(url);
+  });
+
+  document.getElementById("mClose").addEventListener("click", closeModal);
+  modal.addEventListener("click", function (e) { if (e.target === modal) closeModal(); });
+  document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !modal.hidden) closeModal(); });
 
   /* Personal records saved by the game (this browser only). */
   var LV = ["Easy", "Medium", "Hard", "Insane"];
@@ -171,11 +249,25 @@
     document.getElementById("rec").hidden = false;
     document.getElementById("recNums").innerHTML =
       "<div><b>" + sm.best + "</b>best WPM</div><div><b>" + sm.avg + "</b>average WPM</div><div><b>" + sm.count + "</b>games</div>";
-    document.getElementById("recRows").innerHTML = Race.records.all().slice(0, 5).map(function (r) {
+    document.getElementById("recRows").innerHTML = Race.records.all().slice(0, 3).map(function (r) {
       return "<tr><td>" + new Date(r.t).toLocaleDateString() + "</td><td>" + recLabel(r) +
              "</td><td><b>" + r.wpm + "</b> WPM</td><td>" + r.acc + "%</td></tr>";
     }).join("");
   }
+</script>
+<script>
+  /* The landing page never scrolls: if it is taller than the window, it is scaled down to fit. */
+  (function () {
+    var w = document.getElementById("wrap");
+    function fit() {
+      w.style.zoom = 1;
+      var h = w.offsetHeight, a = window.innerHeight;
+      w.style.zoom = h > a ? Math.max(0.5, a / h) : 1;
+    }
+    window.addEventListener("resize", fit);
+    window.addEventListener("load", fit);
+    fit();
+  })();
 </script>
 </body>
 </html>

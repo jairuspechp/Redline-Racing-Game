@@ -46,4 +46,7 @@
 
 #rtable td.detail { font-size: .8rem; color: var(--mute); text-align: left; padding-left: 12px; }
 #rtable .best { font-size: .72rem; opacity: .8; }
-#rtable { display: block; max-height: 50vh; overflow-y: auto; }
+#rtable { margin: 8px auto 10px; }
+#rtable td { padding: 3px 10px; }
+#rtable td.detail br { display: none; }
+#rtable .best { margin-left: .6em; }

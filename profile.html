@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Redline | Profile</title>
+<link rel="icon" type="image/svg+xml" href="img/logo.svg">
+<link rel="stylesheet" href="css/landing.css">
+<script src="js/config.js"></script>
+<script src="js/ranks-config.js"></script>
+<script src="database/auth.js"></script>
+<script src="js/rank.js"></script>
+<script>
+  /* Profiles belong to accounts: guests and signed-out visitors go back to the menu. */
+  Auth.require();
+  if (!Auth.isAccount()) location.replace("index.html");
+  Auth.verify(true);
+</script>
+<style>
+  .prof{max-width:720px;margin:0 auto}
+  .prof h1{margin:6px 0 2px;font-size:2rem;font-style:italic}
+  .card.p{margin-top:14px;gap:10px}
+  .big{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  .big .rank-pill{font-size:1.2rem;padding:4px 16px}
+  .bar{height:12px;border-radius:999px;background:#0e0f12;border:1px solid var(--line);overflow:hidden}
+  .bar i{display:block;height:100%;background:var(--sun);width:0;transition:width .4s}
+  .sub2{color:var(--mute);font-size:.9rem;line-height:1.45;margin:0}
+  .sub2 b{color:var(--ink)}
+  table.lad{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:.9rem}
+  table.lad th{font-size:.62rem;letter-spacing:2px;text-transform:uppercase;color:var(--sun);text-align:left;padding:4px 8px 6px;font-weight:600}
+  table.lad td{padding:7px 8px;border-top:1px solid var(--line);color:var(--mute)}
+  table.lad tr.me td{color:var(--ink);background:rgba(255,159,28,.08)}
+  table.lad tr.done td:first-child::after{content:" ✓";color:#5fd39a}
+  .row{display:flex;gap:10px;flex-wrap:wrap}
+  .row .go{width:auto;flex:1 1 200px;margin:0}
+  .back{display:inline-block;margin-top:14px;color:var(--mute);text-decoration:none}
+  .back:hover{color:var(--sun)}
+  .calrow td{font-size:.85rem}
+</style>
+</head>
+<body>
+<div class="wrap prof">
+  <header class="nav">
+    <a class="logo" href="index.html" aria-label="Redline Typing Race">
+      <img src="img/logo.svg" alt="" width="44" height="44">
+      <span class="word">REDLINE<small>Profile</small></span>
+    </a>
+  </header>
+
+  <h1 id="pName"></h1>
+
+  <section class="card p">
+    <div class="big"><span id="pPill"></span><span class="sub2" id="pWins"></span></div>
+    <p class="sub2" id="pBots"></p>
+  </section>
+
+  <section class="card p" id="pNext">
+    <h2>Next rank</h2>
+    <div class="bar"><i id="pBar"></i></div>
+    <p class="sub2" id="pNextText"></p>
+    <div class="row" id="pActions"></div>
+  </section>
+
+  <section class="card p">
+    <h2>Rank ladder</h2>
+    <table class="lad" id="pLadder"></table>
+    <p class="sub2">Win tournaments to unlock the next calibration. Pass it to rank up. Tournament bots always race inside your current rank's speed range.</p>
+  </section>
+
+  <section class="card p" id="pHist" hidden>
+    <h2>Recent calibrations</h2>
+    <table class="lad" id="pHistRows"></table>
+  </section>
+
+  <a class="back" href="index.html">&larr; Back to menu</a>
+</div>
+
+<script>
+  var C = window.RankConfig, $ = function (id) { return document.getElementById(id); };
+  $("pName").textContent = Auth.name();
+
+  function paint(st) {
+    $("pPill").innerHTML = Race.rank.pill(st);
+    $("pWins").textContent = st.wins + " tournament win" + (st.wins === 1 ? "" : "s");
+    $("pBots").innerHTML = "Tournament bots race at <b>" + st.min + "&ndash;" + st.max + " WPM</b>.";
+
+    var actions = $("pActions"); actions.innerHTML = "";
+    if (st.maxed) {
+      $("pBar").style.width = "100%";
+      $("pNextText").textContent = "You are at the top rank. Nothing left to climb.";
+    } else {
+      var prev = C.RANKS[st.level].wins, need = st.next.winsNeeded;
+      $("pBar").style.width = Math.min(100, Math.round((st.wins - prev) / Math.max(1, need - prev) * 100)) + "%";
+      if (st.calibrationReady) {
+        $("pNextText").innerHTML = "You have the wins for <b>" + st.next.name + "</b>. Pass the calibration to rank up: type <b>" +
+          st.next.calWpm + "+ WPM</b> at <b>" + st.next.calAcc + "%+ accuracy</b> within " + st.next.calSeconds + " seconds.";
+        actions.innerHTML = '<a class="go" href="race.html?calibrate=1">Take the ' + st.next.name + ' calibration</a>';
+      } else {
+        $("pNextText").innerHTML = "<b>" + st.winsToNext + " more tournament win" + (st.winsToNext === 1 ? "" : "s") +
+          "</b> to unlock the <b>" + st.next.name + "</b> calibration (" + st.next.winsNeeded + " wins in total).";
+      }
+    }
+    var rows = "<tr><th>Rank</th><th>Wins needed</th><th>Bot speed</th><th>Calibration</th></tr>";
+    C.RANKS.forEach(function (r, i) {
+      rows += '<tr class="' + (i === st.level ? "me" : i < st.level ? "done" : "") + '"><td style="color:' + r.color + '"><b>' + r.name +
+              "</b></td><td>" + r.wins + "</td><td>" + r.min + "&ndash;" + r.max + " WPM</td><td>" +
+              (i === 0 ? "&ndash;" : r.min + "+ WPM, " + C.CAL_ACCURACY + "%+") + "</td></tr>";
+    });
+    $("pLadder").innerHTML = rows;
+  }
+
+  paint(Race.rank.current());
+  Race.rank.refresh().then(paint);
+
+  fetch("http://localhost:3000/api/calibrations?limit=5", { headers: { Authorization: "Bearer " + Auth.token() } })
+    .then(function (r) { return r.ok ? r.json() : []; })
+    .then(function (list) {
+      if (!list.length) return;
+      $("pHist").hidden = false;
+      $("pHistRows").innerHTML = "<tr><th>Rank</th><th>Result</th><th>Speed</th><th>Accuracy</th></tr>" + list.map(function (c) {
+        return '<tr class="calrow"><td>' + C.RANKS[c.target_level].name + "</td><td>" + (c.passed ? "✅ Passed" : "❌ Not yet") +
+               "</td><td>" + c.wpm + " WPM</td><td>" + c.accuracy + "%</td></tr>";
+      }).join("");
+    })
+    .catch(function () {});
+</script>
+</body>
+</html>

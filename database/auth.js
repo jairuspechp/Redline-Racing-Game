@@ -32,7 +32,11 @@ window.Auth = (function () {
     if (!r.ok) throw new Error(data.error || "Something went wrong (" + r.status + ")");
     return data;
   }
-  function start(d) { set("race.authMode", "account"); set("race.token", d.token); set("race.playerName", d.username); }
+  function start(d) {
+    set("race.authMode", "account"); set("race.token", d.token); set("race.playerName", d.username);
+    /* keep the player's rank so the game knows which bots to race before it asks the server */
+    if (d.rank) set("race.rank", JSON.stringify({ user: d.username, status: { level: d.rank.level, wins: d.rank.wins } }));
+  }
 
   A.register = async (u, p) => start(await call("/register", { username: u, password: p }));
   A.login    = async (u, p) => start(await call("/login",    { username: u, password: p }));
@@ -60,7 +64,7 @@ window.Auth = (function () {
   A.logout = () => {
     const t = A.token(), wasGuest = A.mode() === "guest";
     if (wasGuest) wipeLocal();                       // guest leaves: progress is lost
-    else ["race.authMode", "race.token", "race.playerName"].forEach(del);
+    else ["race.authMode", "race.token", "race.playerName", "race.rank"].forEach(del);
     if (t) tellLogout(t);                            // server deletes a guest's data
     location.href = "index.html";
   };

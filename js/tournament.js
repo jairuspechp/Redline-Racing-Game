@@ -18,32 +18,17 @@ Race.tournament = (function () {
   };
   const racers = () => T.alive.length + (T.youIn ? 1 : 0);
 
-  const HIDE_RE = /^(easy|medium|hard|insane|[\u2212\u2013-]\s*easier|harder\s*\+|level:?\s*(easy|medium|hard|insane)|start another race)$/i;
-  const txt = el => el.textContent.replace(/\s+/g, " ").trim();
-  function levelControls(show) {
-    clearInterval(T.lvTimer);
-    const apply = () => {
-      document.querySelectorAll("button, [role='button'], a, label, span, b, small, div").forEach(el => {
-        if (el.closest("#tBanner") || !HIDE_RE.test(txt(el))) return;
-        const par = el.parentElement;
-        const allMatch = par && par !== document.body &&
-          Array.from(par.children).every(k => HIDE_RE.test(txt(k)));
-        const box = allMatch ? par : el;
-        if (show) {
-          if (box.dataset.tHid !== undefined) { box.style.removeProperty("display"); delete box.dataset.tHid; }
-        } else {
-          box.dataset.tHid = "1";
-          box.style.setProperty("display", "none", "important");
-        }
-      });
-    };
-    apply();
-    if (!show) T.lvTimer = setInterval(apply, 200);
-  }
+  /* There is no difficulty choice in a tournament: bots follow the player's RANK (see Race.rank).
+     The only control to hide while a tournament runs is "Start another race". */
+  (function () {
+    const st = document.createElement("style");
+    st.textContent = "body.in-tournament #another{display:none!important}";
+    document.head.appendChild(st);
+  })();
 
   function banner() {
     let el = document.getElementById("tBanner");
-    levelControls(!T.active);
+    document.body.classList.toggle("in-tournament", T.active);
     if (!T.active) { if (el) el.remove(); return; }
     if (!el) {
       el = document.createElement("div");
@@ -53,7 +38,9 @@ Race.tournament = (function () {
         "font:600 .85rem system-ui,sans-serif;pointer-events:none";
       document.body.appendChild(el);
     }
-    el.textContent = "🏆 Round " + T.round + " · " + racers() + " racers · finish before time runs out!";
+    const rk = Race.rank ? Race.rank.current() : null;
+    el.textContent = "🏆 Round " + T.round + " · " + racers() + " racers" +
+      (rk ? " · " + rk.name + " bots " + rk.min + "–" + rk.max + " WPM" : "") + " · finish before time runs out!";
   }
 
   function install() {
@@ -71,14 +58,25 @@ Race.tournament = (function () {
       Race.BOTS = T.alive.map(b => ({ n: b.n, c: b.c }));
     };
 
+    /* Bot speed = the player's CURRENT RANK band. Each bot keeps its own strength b.t (0 = weakest,
+       1 = strongest) and so sits somewhere between the rank minimum and maximum. It is clamped to that
+       band, so a bot is never slower than the rank minimum and never faster than its maximum. */
     Race.bots.speeds = function (count) {
       if (!T.active) return baseSpeeds(count);
-      const L = Race.LEVELS, lvl = Race.state.lvl;
-      const lo = L[Math.max(0, lvl - 1)], hi = L[Math.min(L.length - 1, lvl + 1)];
-      return T.alive.map(b => ({
-        wpm: (lo.wpm + (hi.wpm - lo.wpm) * b.t) * (0.94 + Math.random() * 0.12),
-        err: lo.err + (hi.err - lo.err) * b.t
-      }));
+      const rk = Race.rank.current(), RC = window.RankConfig;
+      return T.alive.map(b => {
+        const wpm = RC.clamp(rk.min + (rk.max - rk.min) * b.t * (0.97 + Math.random() * 0.06), rk.min, rk.max);
+        const err = RC.errFor(wpm);
+        return { wpm, err, boost: RC.boost(wpm, err), floor: rk.min, ceil: rk.max, rankName: rk.name };
+      });
+    };
+
+    /* results tables show the player's rank instead of Easy/Medium/Hard/Insane */
+    const baseInfo = Race.game.racerInfo;
+    Race.game.racerInfo = function (name) {
+      const o = baseInfo.apply(this, arguments);
+      if (o && T.active && name === "You") o.lvl = Race.rank.current().name;
+      return o;
     };
 
     Race.game.showResults = function (final) {
@@ -241,22 +239,23 @@ Race.tournament = (function () {
 
     /* Save once per tournament: when you are eliminated, or when you win. */
   function saveTournament(place) {
-    if (T.saved) return;
+    if (T.saved) return Promise.resolve(null);
     T.saved = true;
     try {
       if (Race.db && Race.db.saveTournament) {
-        Race.db.saveTournament({
-          level: (Race.LEVELS[Race.state.lvl] || {}).n || "?",
+        return Promise.resolve(Race.db.saveTournament({
+          level: Race.rank.current().name,               // the rank you played at
           racers: NAMES.length + 1,
           rounds: T.round,
           playerPlace: place
-        });
+        })).then(out => { if (out && out.rank) Race.rank.update(out.rank); return out; });
       }
     } catch (e) { console.error("Could not save tournament:", e); }
+    return Promise.resolve(null);
   }
 
   T.showChampion = function () {
-    if (T.youIn) saveTournament(1);
+    const saved = T.youIn ? saveTournament(1) : null;
     T.active = false; banner();
     const champ = T.youIn ? "You" : T.alive[0].n;
     const rows = [`<tr class="${champ === "You" ? "me-row" : ""}"><td>1st</td><td>${champ}</td><td>🏆 Champion</td></tr>`]
@@ -267,10 +266,18 @@ Race.tournament = (function () {
       `<h2>${champ === "You" ? "🏆 You are the champion!" : "🏆 " + champ + " is the champion"}</h2>
        <div style="color:var(--mute);margin-bottom:6px">After ${T.round} rounds.</div>
        <table id="rtable">${rows.join("")}</table>
+       <div id="rankNote"></div>
        <button class="go" id="tNew">New tournament</button>
        <a class="menu" href="index.html">Back to menu</a>`);
     Race.$("tNew").onclick = T.begin;
     Race.$("tNew").focus();
+    if (saved) saved.then(out => {                              // you won: show where that leaves your rank
+      const note = Race.$("rankNote");
+      if (!note) return;
+      note.innerHTML = Race.rank.noticeHtml(out && out.rank ? out.rank : Race.rank.current(), true);
+      Race.rank.bindNotice();
+      Race.ui.fitBox();
+    });
   };
 
   return T;
@@ -280,13 +287,6 @@ Race.tournament = (function () {
 window.addEventListener("load", () => {
   const q = new URLSearchParams(location.search);
   if (q.get("tournament") === "1") {
-    setTimeout(() => {
-      const lvl = parseInt(q.get("lvl"), 10);
-      if (!isNaN(lvl) && lvl >= 0 && lvl < Race.LEVELS.length) {
-        Race.state.lvl = lvl;
-        if (Race.ui.levelButtons) Race.ui.levelButtons();
-      }
-      Race.tournament.begin();
-    }, 0);
+    (Race.rank ? Race.rank.ready() : Promise.resolve()).then(() => Race.tournament.begin());
   }
 });

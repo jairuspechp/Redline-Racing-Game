@@ -82,7 +82,7 @@ Race.game = {
   Race.game.checkAllDone();
   if (s.running && s.done && s.finished.length !== s.shown) {
     const t = Race.$("rtable");
-    if (t) { t.innerHTML = Race.game.tableHtml(false); s.shown = s.finished.length; }
+    if (t) { t.innerHTML = Race.game.tableHtml(false); s.shown = s.finished.length; Race.ui.fitBox(); }
   }
 },
 
@@ -264,6 +264,14 @@ chooseNext(fromRace) {
   
   showResults(final) {
     const s = Race.state;
+
+    /* Practice has ONE popup (result + stars + what next), built by Race.game.practiceResults in js/fingers.js */
+    if (Race.mode === "solo" && final && Race.game.practiceResults) {
+      if (s.done) Race.$("swpm").textContent = Race.wpm(s.pos, s.errs, s.playerMs);
+      Race.game.practiceResults();
+      return;
+    }
+
     const ms = s.done ? s.playerMs : final ? Race.game.elapsed() : performance.now() - s.t0;
     const wpm = Race.wpm(s.pos, s.errs, ms);
     const acc = s.keys ? Math.round((s.keys - s.errs) / s.keys * 100) : 100;
@@ -284,24 +292,9 @@ chooseNext(fromRace) {
      <div style="color:var(--mute);font-size:.85rem;margin-top:4px">Best: ${Race.records.best()} WPM</div>
      <div style="color:var(--mute);font-size:.85rem;margin-top:6px">${final ? "" : "Bots are still racing…"}</div>
      <table id="rtable">${Race.game.tableHtml(final)}</table>
-     <div class="lvlpick">
-       <button id="lvlDown">− Easier</button>
-       <span>Next race: <b id="lvlName"></b></span>
-       <button id="lvlUp">Harder +</button>
-     </div>
      <button class="go" id="again">${Race.mode === "solo" ? "Practice again" : "Race again"}</button>
      <a class="menu" href="index.html">Back to menu</a>`, !final);
 
-     const syncLevel = () => {
-    Race.$("lvlName").textContent = Race.LEVELS[s.lvl].n;
-    Race.$("lvlDown").disabled = s.lvl <= 0;
-    Race.$("lvlUp").disabled = s.lvl >= Race.LEVELS.length - 1;
-    Race.ui.levelButtons();            // keep the top level buttons in sync
-  };
-
-  Race.$("lvlDown").onclick = () => { if (s.lvl > 0) { s.lvl--; syncLevel(); } };
-  Race.$("lvlUp").onclick   = () => { if (s.lvl < Race.LEVELS.length - 1) { s.lvl++; syncLevel(); } };
-  syncLevel();
 
         Race.$("again").onclick = () => {
       if (Race.mode === "solo") { Race.game.chooseNext(); return; }   // practice: ask first

@@ -11,6 +11,7 @@ CREATE TABLE IF NOT EXISTS users (
   password_hash    TEXT    NOT NULL,
   is_guest         INTEGER NOT NULL DEFAULT 0,               -- 1 = temporary guest, deleted on logout
   nickname         TEXT,                                     -- display name (guests)
+  rank_level       INTEGER NOT NULL DEFAULT 0,               -- 0 = first rank; names and rules live in js/ranks-config.js
   created_at       TEXT    NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -46,6 +47,17 @@ CREATE TABLE IF NOT EXISTS tournaments (
   player_place     INTEGER NOT NULL                          -- 1 = you won the tournament
 );
 
+/* ---------- Rank calibration: every attempt, passed or not ---------- */
+CREATE TABLE IF NOT EXISTS calibrations (
+  id               INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id          INTEGER NOT NULL REFERENCES users(id),
+  target_level     INTEGER NOT NULL,                         -- the rank being attempted
+  wpm              INTEGER NOT NULL,                         -- worked out by the server, not trusted from the browser
+  accuracy         INTEGER NOT NULL,
+  passed           INTEGER NOT NULL CHECK (passed IN (0, 1)),
+  created_at       TEXT    NOT NULL DEFAULT (datetime('now'))
+);
+
 /* ---------- Practice (no levels) ---------- */
 CREATE TABLE IF NOT EXISTS practice_runs (
   id               INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -78,6 +90,7 @@ CREATE TABLE IF NOT EXISTS finger_progress (                -- one row per user 
 CREATE INDEX IF NOT EXISTS idx_bot_races_player    ON bot_races(player, player_wpm DESC);
 CREATE INDEX IF NOT EXISTS idx_tournaments_player  ON tournaments(player, player_place);
 CREATE INDEX IF NOT EXISTS idx_practice_runs_user  ON practice_runs(user_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_calibrations_user   ON calibrations(user_id, id DESC);
 
 /* ---------- Leaderboards ---------- */
 CREATE VIEW IF NOT EXISTS v_tournament_leaderboard AS

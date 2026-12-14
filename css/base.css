@@ -19,12 +19,6 @@ h1 span{color:var(--sun)}
 .sub{color:var(--mute);margin:2px 0 0;font-size:.9rem}
 
 .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
-.diff{display:flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
-.diff button{background:transparent;color:var(--mute);border:0;border-right:1px solid var(--line);
-  padding:6px 12px;font:inherit;cursor:pointer;text-align:left}
-.diff button:last-child{border-right:0}
-.diff button small{display:block;font-size:.7rem;opacity:.8}
-.diff button.on{background:var(--sun);color:#1a1100}
 .go{background:var(--red);color:#fff;border:0;border-radius:6px;padding:10px 22px;
   font:inherit;font-weight:700;font-size:1.05rem;cursor:pointer}
 .go:hover{filter:brightness(1.1)}
@@ -40,8 +34,7 @@ button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 a.brand{color:inherit;text-decoration:none}
 
 /* Practice mode: no bots, so hide everything about bots and difficulty */
-.solo .diff,.solo .lvlpick,.solo #rtable,
-.solo #anDown,.solo #anUp,.solo .another span{display:none}
+.solo #rtable{display:none}
 .seg{display:flex;border:1px solid var(--line);border-radius:6px;overflow:hidden}
 .seg button{background:transparent;color:var(--mute);border:0;border-right:1px solid var(--line);
   padding:8px 12px;font:inherit;cursor:pointer}
@@ -50,3 +43,39 @@ a.brand{color:inherit;text-decoration:none}
 .ghost{background:transparent;color:var(--ink);border:1px solid var(--line);border-radius:6px;
   padding:8px 12px;font:inherit;cursor:pointer}
 .ghost:hover{border-color:var(--sun);color:var(--sun)}
+
+/* Practice-only header buttons (Quest board, Posture & safety) */
+.trainbtns{display:flex;gap:8px}
+body:not(.solo) .trainbtns{display:none}
+.ghost[disabled]{opacity:.4;cursor:default}
+
+/* Current quest, shown above the timer (finger training only) */
+.questbar{display:none;text-align:center;color:var(--mute);font-size:.92rem;line-height:1.3;margin:2px 0 -4px}
+.questbar.on{display:block}
+.questbar b{color:var(--sun)}
+.questbar .qstars{color:var(--sun);letter-spacing:1px;margin-left:8px}
+
+/* Back button + logo in the race header */
+.brandrow{display:flex;align-items:center;gap:12px}
+.brandlogo{display:block;line-height:0}
+.brandlogo img{display:block}
+a.ghost{display:inline-block;text-decoration:none;white-space:nowrap}
+.trainbtns .ghost.on{background:var(--sun);color:#1a1100;border-color:var(--sun);font-weight:700}
+/* Keep the whole header on ONE row so the passage keeps its space */
+.brandrow{gap:8px}
+.top{column-gap:12px}
+.brandlogo img{width:34px;height:34px}
+.brandrow h1{font-size:clamp(1.25rem,3.4vh,1.7rem);white-space:nowrap}
+.brandrow .sub{display:none}          /* the highlighted buttons already show the mode */
+.brandrow .back{padding:6px 10px;font-size:.9rem}
+.top{flex-wrap:nowrap}
+.bar{gap:8px;flex-wrap:nowrap}
+.bar .ghost{padding:6px 8px;font-size:.86rem}
+.bar .go{padding:8px 14px;font-size:.95rem}
+.trainbtns{gap:6px}
+.bar button,.bar .ghost{white-space:nowrap}
+
+/* The logo is the background of every race page (vs bots, tournament, training) */
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
+  background:url("../img/logo.svg") center 58% / min(78vh,72vw) no-repeat;opacity:.1}
+@media (max-width:960px){.top,.bar{flex-wrap:wrap}}

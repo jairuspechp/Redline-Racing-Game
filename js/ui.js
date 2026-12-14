@@ -4,7 +4,7 @@ Race.$ = id => document.getElementById(id);
 Race.ui = {
 raceControls(on) {
   const ui = Race.ui;
-  ["modeSw", "lenSw" , "hist"].forEach(id => { const e = Race.$(id); if (e) e.style.display = on ? "none" : ""; });
+  ["trainBtns", "lenSw", "hist"].forEach(id => { const e = Race.$(id); if (e) e.style.display = on ? "none" : ""; });
   if (!ui._start) ui._start = Race.$("start");
   if (!ui._start) return;
 
@@ -13,19 +13,9 @@ raceControls(on) {
     box = document.createElement("div");
     box.id = "another";
     box.className = "another";
-    box.innerHTML =
-      `<button id="anDown">− Easier</button>
-       <span>Level: <b id="anLvl"></b></span>
-       <button id="anUp">Harder +</button>
-       <button class="go" id="anGo">Start another race</button>`;
+    box.innerHTML = `<button class="go" id="anGo">Start another race</button>`;
     ui._start.parentNode.insertBefore(box, ui._start.nextSibling);
 
-    Race.$("anDown").onclick = () => {
-      if (Race.state.lvl > 0) { Race.state.lvl--; ui.levelButtons(); ui.syncAnother(); }
-    };
-    Race.$("anUp").onclick = () => {
-      if (Race.state.lvl < Race.LEVELS.length - 1) { Race.state.lvl++; ui.levelButtons(); ui.syncAnother(); }
-    };
     Race.$("anGo").onclick = () => {
       if (Race.mode === "solo") { Race.game.chooseNext(true); return; }
       Race.game.abort();
@@ -38,15 +28,6 @@ raceControls(on) {
   ui._start.style.display = on ? "none" : "";
   box.style.display = on ? "flex" : "none";
   Race.$("anGo").textContent = Race.mode === "solo" ? "Start again practice" : "Start another race";
-  if (on) ui.syncAnother();
-},
-
-syncAnother() {
-  const l = Race.state.lvl;
-  if (!Race.$("anLvl")) return;
-  Race.$("anLvl").textContent = Race.LEVELS[l].n;
-  Race.$("anDown").disabled = l <= 0;
-  Race.$("anUp").disabled = l >= Race.LEVELS.length - 1;
 },
 
   ensureTimer() {
@@ -153,15 +134,22 @@ flashWrong() {
     Race.$("sprog").textContent = s.text.length ? Math.round(s.pos / s.text.length * 100) + "%" : "0%";
   },
 
-  levelButtons() {
-    Race.$("diff").innerHTML = Race.LEVELS.map((l, i) =>
-      `<button class="${i === Race.state.lvl ? "on" : ""}" data-i="${i}">${l.n}<small>bots ~${l.wpm} WPM</small></button>`).join("");
-  },
-
   showOverlay(html, live) {
   Race.$("box").innerHTML = html;
   Race.$("ov").classList.toggle("live", !!live);
   Race.$("ov").classList.add("on");
+  Race.ui.fitBox();
+  },
+
+  /* The popup never scrolls: if it is taller or wider than the screen, it is scaled down to fit. */
+  fitBox() {
+    const ov = Race.$("ov"), box = Race.$("box");
+    if (!ov || !box || !ov.classList.contains("on")) return;
+    box.style.zoom = 1;
+    const h = box.offsetHeight, w = box.offsetWidth;
+    if (!h || !w) return;
+    const k = Math.min(1, (innerHeight - 24) / h, (innerWidth - 24) / w);
+    box.style.zoom = k < 1 ? Math.max(0.4, k) : 1;
   },
 
   updateBest() { Race.$("sbest").textContent = Race.records.best(); },
@@ -173,7 +161,6 @@ flashWrong() {
   document.querySelector(".sub").textContent = m === "solo"
     ? "Practice mode: beat your own speed and accuracy."
     : "Type the passage faster than the other riders.";
-  document.querySelectorAll("#modeSw button").forEach(b => b.classList.toggle("on", b.dataset.m === m));
   try { const u = new URL(location.href); u.searchParams.set("mode", m); history.replaceState(null, "", u); } catch (e) {}
 },
 
