@@ -16,7 +16,7 @@
   const on = (id, fn) => { const e = Race.$(id); if (e) e.onclick = fn; };
 
   on("hist", () => { if (!Race.state.running) Race.ui.showRecords(); });
-  on("start", Race.game.start);
+  on("start", () => Race.game.start());   // look it up at click time so practice/tournament hooks always apply
   on("text", () => Race.$("inp").focus());
 
   Race.$("inp").addEventListener("input", e => {

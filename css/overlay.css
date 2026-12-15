@@ -16,3 +16,40 @@ td{padding:5px 14px;border-bottom:1px solid var(--line);text-align:left}
 .menu:hover{color:var(--sun)}
 .pb{color:var(--ok);font-weight:700;margin-top:6px}
 #ov .box .ghost{margin-top:10px}
+/* Back to menu inside popups: arrow icon only (tooltip comes from .backarrow in base.css) */
+.menu.backarrow{display:inline-flex;margin:12px auto 0;padding:6px 10px;border:1px solid var(--line);border-radius:6px}
+.menu.backarrow:hover{border-color:var(--sun)}
+.menu.backarrow::after{left:50%;top:auto;bottom:calc(100% + 6px);transform:translate(-50%,3px)}
+.menu.backarrow:hover::after,.menu.backarrow:focus-visible::after{transform:translate(-50%,0)}
+
+/* ---- popups open slowly and smoothly ---- */
+@keyframes ovBack{from{opacity:0}to{opacity:1}}
+@keyframes ovPop{from{opacity:0;transform:translateY(16px) scale(.96)}to{opacity:1;transform:none}}
+#ov.on{animation:ovBack .45s ease both}
+#ov.on .box{animation:ovPop .6s cubic-bezier(.22,.7,.25,1) both}
+#ov.live.on{animation:none}
+@media (prefers-reduced-motion:reduce){#ov.on,#ov.on .box{animation:none}}
+
+/* Back to menu inside popups: upper right corner of the popup */
+#ov .box{position:relative}
+.menu.backarrow{position:absolute;top:10px;left:10px;right:auto;margin:0;padding:5px 8px;z-index:2}
+.menu.backarrow::after,.menu.backarrow:hover::after,.menu.backarrow:focus-visible::after{top:calc(100% + 6px);bottom:auto;left:0;right:auto;transform:none}
+.menu.backarrow{border:2px solid #ff9f1c;color:#ff9f1c;background:transparent;transition:background-color .25s,color .25s}
+.menu.backarrow:hover{background:#000;color:#fff;border-color:#ff9f1c}
+.menu.backarrow{border:0;background:rgba(255,159,28,.12);color:#ff9f1c}
+.menu.backarrow:hover{background:rgba(255,159,28,.28);color:#ffb84d;border:0}
+.menu.backarrow{background:transparent;border:0}
+.menu.backarrow:hover{background:transparent;color:#ffc15a}
+
+/* Quest briefing: Back is exactly the same size as Start quest */
+.bfRow{display:flex;gap:10px;margin-top:10px}
+#bfStart,#bfBack{flex:1 1 0;display:block;box-sizing:border-box;width:auto;min-height:46px;margin:0;padding:10px 22px;
+  border-radius:6px;font:inherit;font-size:1.05rem;font-weight:700;line-height:1.2;text-align:center}
+
+button.menu.backarrow{cursor:pointer;font:inherit;display:inline-flex}
+.menu.backarrow{padding:8px 12px;top:10px;left:10px}
+
+/* result popups: two action buttons share one row */
+#ov .tbRow{display:flex;gap:10px;margin-top:12px}
+#ov .tbRow .go{flex:1 1 0;width:auto;min-width:0;margin:0;box-sizing:border-box;white-space:nowrap}
+@media (max-width:520px){#ov .tbRow{flex-direction:column}}

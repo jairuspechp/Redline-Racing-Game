@@ -118,3 +118,106 @@ body::before {
 button.go{border:0;font:inherit;font-weight:700;font-size:1rem;cursor:pointer;width:100%}
 button.go.alt{border:2px solid var(--sun)}
 @media (max-width:420px){.dialog .lv button small{display:none}}
+
+.m-pick{display:flex;flex-direction:column;gap:10px}
+.m-pick[hidden]{display:none}
+.m-pick .go small{display:block;margin-top:3px;font-weight:400;font-size:.78rem;opacity:.85}
+.dialog .go[hidden]{display:none}
+
+/* ---- smooth page and modal transitions ---- */
+@view-transition{navigation:auto}
+::view-transition-old(root){animation:pgOut .45s ease both}
+::view-transition-new(root){animation:pgIn .6s ease both}
+@keyframes pgOut{to{opacity:0}}
+@keyframes pgIn{from{opacity:0}}
+@keyframes pgFade{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+body{animation:pgFade .7s cubic-bezier(.22,.7,.25,1) both}
+@keyframes mdBack{from{opacity:0}to{opacity:1}}
+@keyframes mdPop{from{opacity:0;transform:translateY(18px) scale(.96)}to{opacity:1;transform:none}}
+.modal:not([hidden]){animation:mdBack .45s ease both}
+.modal:not([hidden]) .dialog{animation:mdPop .6s cubic-bezier(.22,.7,.25,1) both}
+.dialog .lv button,.dialog .go,.go{transition:background-color .25s,filter .25s,border-color .25s,opacity .25s}
+@media (prefers-reduced-motion:reduce){body,.modal:not([hidden]),.modal:not([hidden]) .dialog{animation:none}}
+
+/* ---- rank block on the menu ---- */
+.rk-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);gap:10px 28px;align-items:start}
+@media (max-width:760px){.rk-grid{grid-template-columns:1fr}}
+.rk-grid h2{margin:0 0 6px;font-size:1.05rem;font-style:italic}
+.rk-now{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.rk-now .rank-pill{font-size:1.1rem;padding:3px 14px}
+.rk-sub{color:var(--mute);font-size:.85rem;line-height:1.4;margin:6px 0 0}
+.rk-sub b{color:var(--ink)}
+.rk-bar{height:10px;border-radius:999px;background:#0e0f12;border:1px solid var(--line);overflow:hidden;margin-top:8px}
+.rk-bar i{display:block;height:100%;background:var(--sun);width:0;transition:width .8s ease}
+table.lad{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:.82rem;margin:0}
+table.lad th{font-size:.6rem;letter-spacing:2px;text-transform:uppercase;color:var(--sun);text-align:left;padding:2px 8px 4px;font-weight:600}
+table.lad td{padding:3px 8px;border-top:1px solid var(--line);color:var(--mute)}
+table.lad tr.me td{color:var(--ink);background:rgba(255,159,28,.08)}
+table.lad tr.done td:first-child::after{content:" ✓";color:#5fd39a}
+.rec table.lad td b{color:inherit}
+
+/* ===== Hero: the lanes sit beside the H1, level with it, and get more room than the heading ===== */
+.hero{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);grid-template-areas:"h l" "p p";
+  column-gap:clamp(20px,4vw,48px);row-gap:10px;align-items:stretch;justify-content:normal}
+.hero-text{display:contents}
+.hero h1{grid-area:h;align-self:center}
+.hero p{grid-area:p;margin:0}
+.lanes{grid-area:l;width:auto;align-self:stretch;display:flex;flex-direction:column;min-height:64px}
+.lanes .l{flex:1;height:auto;min-height:18px}
+.lanes .l i{top:50%;margin-top:-4px}
+@media (max-width:720px){.hero{grid-template-columns:1fr;grid-template-areas:"h" "l" "p"}.lanes{width:auto;min-height:72px}}
+
+/* ===== Levitating boxes ===== */
+.card,.rec,.dialog,.lanes,.acct-head,.acct-item{box-shadow:0 18px 34px -10px rgba(0,0,0,.75),0 6px 14px rgba(0,0,0,.45),0 0 0 1px rgba(255,255,255,.03)}
+.modes .card{transition:transform .35s cubic-bezier(.22,.7,.25,1),box-shadow .35s}
+.modes .card:hover{transform:translateY(-4px);box-shadow:0 26px 44px -12px rgba(0,0,0,.85),0 10px 20px rgba(0,0,0,.5),0 0 0 1px rgba(255,159,28,.18)}
+.acct-item,.acct-head{box-shadow:none}
+.acct-menu{filter:drop-shadow(0 16px 22px rgba(0,0,0,.65))}
+
+/* ===== Account dropdown: centred under the avatar, contents centred ===== */
+.acct-menu{left:50%;right:auto;transform:translate(-50%,-6px);text-align:center}
+.acct:hover .acct-menu,.acct:focus-within .acct-menu,.acct.open .acct-menu{transform:translate(-50%,0)}
+.acct-menu::before{right:auto;left:50%;margin-left:-6px}
+.acct-item{text-align:center}
+@media (max-width:480px){.acct-menu{left:auto;right:0;transform:translateY(-6px)}
+  .acct:hover .acct-menu,.acct:focus-within .acct-menu,.acct.open .acct-menu{transform:none}
+  .acct-menu::before{left:auto;right:15px;margin-left:0}}
+
+/* ===== Button design = the "Start practice" look: transparent, orange outline, orange text ===== */
+:root{--btn-line:#ff9f1c}
+.go,a.go,button.go,.ghost,a.ghost,.go.alt{background:transparent;color:var(--btn-line);border:2px solid var(--btn-line);font-weight:700}
+.go:hover,a.go:hover,button.go:hover,.ghost:not([disabled]):hover,a.ghost:hover{background:#000;color:#fff;border-color:var(--btn-line);filter:none}
+.go,.ghost{transition:background-color .25s,color .25s,border-color .25s}
+.ghost{font-weight:700}
+.go[disabled],.ghost[disabled]{opacity:.45;cursor:not-allowed}
+.go[disabled]:hover{background:transparent;color:var(--btn-line)}
+
+/* ===== Account dropdown: same button design, no divider lines ===== */
+.acct-menu{padding:10px 12px 12px;background:#1b1d23;border:1px solid var(--line);border-radius:10px;gap:8px;
+  filter:drop-shadow(0 16px 22px rgba(0,0,0,.65));margin-top:10px;padding-top:12px}
+.acct-menu::before{display:none}
+.acct-head,.acct-item{box-shadow:none}
+.acct-head{background:transparent;border:0;padding:2px 8px 6px;border-radius:0}
+.acct-item{background:transparent;border:2px solid var(--btn-line);border-radius:6px;color:var(--btn-line);font-weight:700;
+  padding:9px 16px;transition:background-color .25s,color .25s}
+.acct-item:hover{background:#000;color:#fff}
+.acct-item.out{border:2px solid var(--btn-line);border-radius:6px;color:var(--btn-line)}
+.acct-item.out:hover{background:#000;color:#fff}
+
+/* ===== Account dropdown: no outlines; hover fills with the brand orange (log out: red) ===== */
+.acct-item,.acct-item.out{border:0;background:transparent;color:var(--ink);font-weight:600;border-radius:6px}
+.acct-item:hover,.acct-item:focus-visible{background:var(--sun);color:#1a1100}
+.acct-item.out{color:#ff6b6e}
+.acct-item.out:hover,.acct-item.out:focus-visible{background:var(--red);color:#fff}
+
+/* ===== Practice dialog choices (Finger / Word training): same as the dropdown, no outline, orange hover ===== */
+.m-pick .go,.m-pick .go.alt{border:0;background:transparent;color:var(--ink);font-weight:600;border-radius:6px;padding:12px 16px;text-align:center}
+.m-pick .go small{color:var(--mute);transition:color .25s}
+.m-pick .go:hover,.m-pick .go:focus-visible{background:var(--sun);color:#1a1100}
+.m-pick .go:hover small,.m-pick .go:focus-visible small{color:#4a3000;opacity:1}
+
+/* ===== Only the race page's Start button keeps its original filled shape (softer theme red) ===== */
+.bar button.go,.bar a.go{background:rgba(229,56,59,.82);color:#fff;border:1px solid rgba(255,140,140,.55);font-weight:700;
+  box-shadow:0 8px 20px -6px rgba(229,56,59,.55);transition:background-color .25s,box-shadow .25s,border-color .25s,transform .25s}
+.bar button.go:hover,.bar a.go:hover{background:rgba(229,56,59,1);color:#fff;border-color:rgba(255,180,180,.8);
+  box-shadow:0 10px 24px -6px rgba(229,56,59,.75);transform:translateY(-1px);filter:none}

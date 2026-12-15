@@ -17,17 +17,15 @@
 <main>
   <header class="top">
     <div class="brandrow">
-      <a class="ghost back" id="backBtn" href="index.html" title="Back to the landing page">&larr; Back</a>
-      <a class="brandlogo" href="index.html" title="Back to the landing page"><img src="img/logo.svg" alt="Redline logo" width="42" height="42"></a>
+      <a class="ghost back backarrow" id="backBtn" href="index.html" aria-label="Back to menu" data-tip="Back to menu"><svg viewBox="0 0 40 24" width="40" height="24" aria-hidden="true"><path d="M35 12H5M11 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
+      <a class="brandlogo" href="index.html" aria-label="Back to menu"><img src="img/logo.svg" alt="Redline logo" width="42" height="42"></a>
       <div>
-        <h1><a class="brand" href="index.html" title="Back to menu">Redline <span>Typing Race</span></a></h1>
+        <h1><a class="brand" href="index.html">Redline <span>Typing Race</span></a></h1>
         <p class="sub">Type the passage faster than the other riders.</p>
       </div>
     </div>
     <div class="bar">
       <div class="trainbtns" id="trainBtns">
-        <button class="ghost" id="btnFinger" type="button">Finger training</button>
-        <button class="ghost" id="btnWords" type="button">Word training</button>
         <button class="ghost" id="btnPosture" type="button">Posture &amp; safety</button>
       </div>
       <button class="ghost" id="hist">Records</button>
@@ -47,7 +45,7 @@
   </div>
 
   <div class="text" id="text" tabindex="0" aria-label="Typing passage"></div>
-  <textarea id="inp" class="hidden-input" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-hidden="true" tabindex="-1"></textarea>
+  <textarea id="inp" class="hidden-input" aria-label="Typing input" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" tabindex="-1"></textarea>
 </main>
 
 <div id="ov"><div class="box" id="box"></div></div>

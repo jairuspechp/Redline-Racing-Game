@@ -210,8 +210,21 @@ Race.fingers = (function () {
     cursor:pointer;text-align:center}
   .nxtile:hover:not([disabled]){background:rgba(255,255,255,.16)}
   .nxtile.primary{background:#ff9f1c;color:#111;border-color:#ff9f1c}
+  #ov .bfRow{display:flex;gap:10px;margin-top:10px}
+  #ov #bfStart,#ov #bfBack{flex:1 1 0;display:block;box-sizing:border-box;width:auto;min-height:46px;margin:0;padding:10px 22px;border-radius:6px;font:inherit;font-size:1.05rem;font-weight:700;line-height:1.2;text-align:center}
   .nxtile small{opacity:.75;font-size:.75em;line-height:1.2}
   .nxtile[disabled]{opacity:.45;cursor:not-allowed}
+  /* "Next set" heartbeat: pulses every 3 s while the next quest is open */
+  @keyframes nxBeat{0%{transform:scale(1)}18%{transform:scale(1.1)}34%{transform:scale(1.02)}52%{transform:scale(1.07)}100%{transform:scale(1)}}
+  .nxtile.beat{animation:nxBeat .75s ease-out;border-color:#06d6a0}
+  /* "Repeat this set" loses its colour a step on every beat (--p: 1 = full colour, 0 = gone) */
+  .nxtile.primary.fade{--p:1;
+    background:color-mix(in srgb,#ff9f1c calc(var(--p)*100%),rgba(255,255,255,.07));
+    color:color-mix(in srgb,#111 calc(var(--p)*100%),var(--ink,#e8ebf0));
+    border-color:color-mix(in srgb,#ff9f1c calc(var(--p)*100%),rgba(255,255,255,.2));
+    transition:background-color .6s,color .6s,border-color .6s}
+  .nxtile.primary.fade:hover:not([disabled]){background:color-mix(in srgb,#ff9f1c calc(var(--p)*100%),rgba(255,255,255,.16))}
+  @media (prefers-reduced-motion:reduce){.nxtile.beat{animation:none}}
   .pr{width:min(560px,86vw)}
   .pr-sub{color:var(--mute);margin-bottom:6px}
   .pr-line{color:var(--mute)}
@@ -388,20 +401,7 @@ Race.fingers = (function () {
   const stars = n => "★".repeat(n || 0) + "☆".repeat(3 - (n || 0));
   const el = id => document.getElementById(id);
   const go = () => Race.game.startMode("solo");            // fresh round with the current settings
-  F.picked = false;                                         // has the player chosen a training type for this practice session?
-
-  /* 1) When practice starts: finger training or word training */
-  function showChooser() {
-    const l = LESSONS[P.lesson];
-    Race.ui.showOverlay(
-      `<h2>Choose your practice</h2>
-       <div style="color:var(--mute);margin-bottom:12px">What do you want to train?</div>
-       <button class="go" id="pcFinger">Finger training (quests)<br><small>Resume: Quest ${P.lesson + 1}, ${l.n}</small></button>
-       <button class="ghost" id="pcWords">Word training<br><small>Real words and sentences</small></button>`);
-    el("pcFinger").onclick = () => { P.on = true; save(); refreshUI(); showBoard(showChooser); };
-    el("pcWords").onclick  = () => { P.on = false; save(); refreshUI(); F.picked = true; go(); };
-    el("pcFinger").focus();
-  }
+  F.picked = true;                                          // the training type is chosen on the menu page (index.html), never inside the race page
 
   /* Quest briefing: the pass rules are shown BEFORE the quest starts */
   const reqText = l => PASS_ACC + "% accuracy" + (l.goal ? " + " + l.goal + " WPM" : ", no speed needed");
@@ -418,15 +418,14 @@ Race.fingers = (function () {
        <div style="color:var(--mute);margin-bottom:10px">${st.tries
          ? `Your best: ${st.wpm} WPM, ${st.acc}% accuracy${st.ms ? ", best time " + (st.ms / 1000).toFixed(1) + " s" : ""} ${stars(st.stars)}`
          : "You have not tried this quest yet."}</div>
-       <button class="go" id="bfStart">Start quest</button>
-       <button class="ghost" id="bfBack">Back</button>`);
+       <div class="bfRow"><button class="go" id="bfStart">Start quest</button><button class="ghost" id="bfBack">Back</button></div>`);
     el("bfStart").onclick = () => { P.on = true; P.lesson = i; save(); refreshUI(); F.picked = true; F.briefOk = true; go(); };
     el("bfBack").onclick = back;
     el("bfStart").focus();
   }
 
   /* 2) Quest board: any unlocked set, repeat as often as wanted */
-  function showBoard(back) {
+  function showBoard(back, toMenu) {
     const rows = LESSONS.map((l, i) => {
       const st = P.stats[i] || {}, locked = i > P.unlocked;
       return `<button class="qbtn${i === P.lesson ? " cur" : ""}" data-q="${i}"${locked ? " disabled" : ""}>` +
@@ -437,11 +436,11 @@ Race.fingers = (function () {
       `<div class="qw"><h2>Finger training</h2>
        <div style="color:var(--mute);margin-bottom:8px">Pick a quest. Repeat it as often as you like and move on when you are ready.</div>
        <div class="qb" id="qb">${rows}</div>
-       <button class="ghost" id="qbBack">Back</button></div>`);
+       ${toMenu ? `<a class="menu backarrow" href="index.html" aria-label="Back to menu" data-tip="Back to menu"><svg viewBox="0 0 40 24" width="40" height="24" aria-hidden="true"><path d="M35 12H5M11 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></a>` : `<button type="button" class="menu backarrow" id="qbBack" aria-label="Back" data-tip="Back"><svg viewBox="0 0 40 24" width="40" height="24" aria-hidden="true"><path d="M35 12H5M11 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>`}</div>`);
     el("qb").querySelectorAll("[data-q]").forEach(b => {
       b.onclick = () => showBrief(+b.dataset.q, () => showBoard(back));
     });
-    el("qbBack").onclick = back;
+    if (!toMenu) el("qbBack").onclick = back;
   }
 
   /* 3) After a practice round: ONE popup = result + stars gathered + "What next?" */
@@ -463,7 +462,6 @@ Race.fingers = (function () {
       tiles.push(tile("nxRepeat", "Practice again", "More word training", "primary"));
       tiles.push(tile("nxFinger", "Finger training", "Switch to quests"));
     }
-    tiles.push(tile("nxBots", "Fight bots", "Race the riders"));
     if (fromRace) tiles.push(tile("nxBack", "Cancel", ""));
     const shown = tiles.filter(Boolean), cols = shown.length === 3 ? 3 : shown.length <= 4 ? 2 : 3;
     return `<div class="nxgrid" style="--cols:${cols}">${shown.join("")}</div>`;
@@ -475,9 +473,34 @@ Race.fingers = (function () {
     on("nxBoard",  () => showBoard(reopen));
     on("nxWords",  () => { P.on = false; save(); refreshUI(); go(); });
     on("nxFinger", () => { P.on = true; save(); refreshUI(); showBoard(reopen); });
-    on("nxBots",   () => Race.game.startMode("bots"));
     on("nxBack",   () => { Race.ui.hideOverlay(); Race.$("inp").focus(); });
     if (el("nxRepeat")) el("nxRepeat").focus();
+    startNextBeat();
+  }
+
+  /* Heartbeat on "Next set" every 3 s; each beat drains one fifth of the colour from "Repeat this set" */
+  const BEAT_MS = 3000, FADE_BEATS = 5;
+  let beatTimer = null;
+  function startNextBeat() {
+    if (beatTimer) { clearInterval(beatTimer); clearTimeout(beatTimer); beatTimer = null; }
+    const nx = el("nxNext"), rp = el("nxRepeat");
+    if (!nx) return;
+    if (rp && rp.classList.contains("primary")) rp.classList.add("fade");
+    let beats = 0;
+    const beat = () => {
+      if (!document.body.contains(nx)) { clearInterval(beatTimer); beatTimer = null; return; }
+      nx.classList.remove("beat"); void nx.offsetWidth; nx.classList.add("beat");
+      if (rp && beats < FADE_BEATS) {
+        beats++;
+        rp.style.setProperty("--p", String(1 - beats / FADE_BEATS));
+      }
+    };
+    // first beat shortly after the popup opens, then one every 3 s
+    beatTimer = setTimeout(() => {
+      if (!document.body.contains(nx)) { beatTimer = null; return; }
+      beat();
+      beatTimer = setInterval(beat, BEAT_MS);
+    }, 600);
   }
 
   /* Mid-race menu (the "Start again practice" button while a run is on): just the choices, no result yet */
@@ -515,7 +538,7 @@ Race.fingers = (function () {
          ${dbLine}
          <div class="pr-next">What next?</div>
          ${nextTiles(false)}
-         <a class="menu" href="index.html">Back to menu</a>
+         <a class="menu backarrow" href="index.html" aria-label="Back to menu" data-tip="Back to menu"><svg viewBox="0 0 40 24" width="40" height="24" aria-hidden="true"><path d="M35 12H5M11 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
        </div>`);
     bindTiles(false, showPracticeResults);
   }
@@ -524,7 +547,6 @@ Race.fingers = (function () {
   const baseStart = Race.game.start;
   Race.game.start = function () {
     if (Race.mode === "solo" && !Race.state.running) {
-      if (!F.picked) { showChooser(); return; }
       /* finger training: the pass rules are shown before EVERY start (first try, repeat, try again, next set) */
       if (P.on && !F.briefOk) { showBrief(P.lesson, () => showBoard(() => Race.ui.hideOverlay())); return; }
     }
@@ -595,18 +617,36 @@ Race.fingers = (function () {
     [btnFinger, btnWords, btnPosture].forEach(b => { if (b) b.disabled = lock; });
     paintQuestBar();
   }
+  /* The passage box changes height when the keyboard panel is shown, hidden or resized: refit the font
+     every time, so the passage never ends up with a scrollbar. */
+  if (window.ResizeObserver && textEl) {
+    let raf = 0;
+    new ResizeObserver(() => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => { try { if (Race.state.text) Race.ui.fitText(); } catch (e) {} });
+    }).observe(textEl);
+  }
+  $("fgHide").addEventListener("change", () => requestAnimationFrame(() => { try { Race.ui.fitText(); } catch (e) {} }));
+
   const baseMode = Race.ui.applyMode;
   Race.ui.applyMode = function () {
     const prev = Race.mode, o = baseMode.apply(this, arguments);
-    if (Race.mode === "solo" && prev !== "solo") F.picked = false;      // entering practice: ask again
     sync();
     return o;
   };
   setInterval(sync, 700);
 
+  /* The menu page decides the training type: ?train=words or ?train=finger */
+  const train = new URLSearchParams(location.search).get("train");
+  if (Race.mode === "solo" && (train === "words" || train === "finger")) { P.on = train === "finger"; save(); }
+  /* Auto-start only on arrival from the menu: drop ?train= so a reload or later run never starts by itself */
+  if (train) { try { const u = new URL(location.href); u.searchParams.delete("train"); history.replaceState(null, "", u); } catch (e) {} }
+
   refreshUI();
   sync();
   pull();                                                          // restore quest progress from the database
   if (F.active() && !Race.state.running) Race.game.newRound();    // saved setting: start with a lesson
+  if (Race.mode === "solo" && train === "words") Race.game.start();                 // word training starts at once
+  else if (Race.mode === "solo" && train === "finger") showBoard(() => Race.ui.hideOverlay(), true);   // finger training: pick a quest (Back leads to the menu)
   return F;
 })();

@@ -1,4 +1,3 @@
-
 Race.tournament = (function () {
   const NAMES  = ["Rex", "Nova", "Blitz", "Echo", "Vega", "Jett", "Kai", "Zara", "Ollie", "Pixel"];
   const COLORS = ["#e5383b", "#4cc9f0", "#5fd39a", "#b388ff", "#f72585",
@@ -25,6 +24,39 @@ Race.tournament = (function () {
     st.textContent = "body.in-tournament #another{display:none!important}";
     document.head.appendChild(st);
   })();
+
+  /* Leaving a tournament (Back to menu, closing the tab) is a forfeit: the next time the player starts a
+     tournament, the unfinished one is saved as a LOSS. Finishing or being eliminated clears the marker. */
+  const PEND = "race.tournamentPending";
+  const who = () => (window.Auth && Auth.name && Auth.name()) || "";
+  const readPend = () => { try { return JSON.parse(localStorage.getItem(PEND)); } catch (e) { return null; } };
+  const clearPend = () => { try { localStorage.removeItem(PEND); } catch (e) {} };
+  const setPend = () => {
+    try { localStorage.setItem(PEND, JSON.stringify({ user: who(), round: T.round, level: Race.rank.current().name })); } catch (e) {}
+  };
+  function toast(msg) {
+    const el = document.createElement("div");
+    el.textContent = msg;
+    el.style.cssText = "position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:40;max-width:92vw;padding:10px 16px;" +
+      "border-radius:8px;background:#1b1d23;border:2px solid #ff9f1c;color:#e8ebf0;font:600 .9rem system-ui,sans-serif;" +
+      "box-shadow:0 14px 30px rgba(0,0,0,.6);opacity:0;transition:opacity .5s";
+    document.body.appendChild(el);
+    requestAnimationFrame(() => { el.style.opacity = 1; });
+    setTimeout(() => { el.style.opacity = 0; setTimeout(() => el.remove(), 600); }, 6000);
+  }
+  function settleForfeit() {
+    const p = readPend();
+    if (!p) return;
+    clearPend();
+    if (p.user !== who()) return;
+    try {
+      if (Race.db && Race.db.saveTournament) {
+        Promise.resolve(Race.db.saveTournament({ level: p.level, racers: NAMES.length + 1, rounds: p.round, playerPlace: NAMES.length + 1 }))
+          .catch(() => {});
+      }
+    } catch (e) { console.error("Could not save the forfeited tournament:", e); }
+    toast("You left your last tournament, so it counted as a loss.");
+  }
 
   function banner() {
     let el = document.getElementById("tBanner");
@@ -110,6 +142,7 @@ Race.tournament = (function () {
     install();
     if (Race.state.running) return;
     clearInterval(T.timer);
+    settleForfeit();
     const order = NAMES.map((_, i) => i);
     for (let i = order.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
@@ -123,6 +156,7 @@ Race.tournament = (function () {
   T.nextRound = function () {
     clearInterval(T.timer);
     T.round++;
+    setPend();
     banner();
     T.allow = true;
     try { Race.game.startMode("bots"); } finally { T.allow = false; }
@@ -202,6 +236,18 @@ Race.tournament = (function () {
     }, 1000);
   };
 
+  /* "New tournament" must only start from a deliberate mouse/touch click. Keys the player is still
+     hammering (Space, Enter) must never trigger it, so it takes no focus, is skipped by Tab, and any
+     click that came from the keyboard (event.detail === 0) is ignored. */
+  function clickOnly(btn, fn) {
+    if (!btn) return;
+    btn.tabIndex = -1;
+    btn.onclick = e => { if (e.detail === 0) return; fn(); };
+    ["keydown", "keypress", "keyup"].forEach(t =>
+      btn.addEventListener(t, e => { if (e.key === " " || e.key === "Enter") e.preventDefault(); }));
+    if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+  }
+
   T.showOut = function (order, outSet, place, dnf) {
     saveTournament(place);
     T.active = false; banner();
@@ -213,10 +259,9 @@ Race.tournament = (function () {
        <table id="rtable">${tableRows(order, outSet)}</table>
        <button class="go" id="tNew">New tournament</button>
        <button class="ghost" id="tWatch">See who wins</button>
-       <a class="menu" href="index.html">Back to menu</a>`);
-    Race.$("tNew").onclick = T.begin;
+       <a class="menu backarrow" href="index.html" aria-label="Back to menu" data-tip="Back to menu"><svg viewBox="0 0 40 24" width="40" height="24" aria-hidden="true"><path d="M35 12H5M11 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></a>`);
+    clickOnly(Race.$("tNew"), T.begin);
     Race.$("tWatch").onclick = T.simulate;
-    Race.$("tNew").focus();
   };
 
   /* After you're out: play out the remaining rounds by bot strength. */
@@ -241,6 +286,7 @@ Race.tournament = (function () {
   function saveTournament(place) {
     if (T.saved) return Promise.resolve(null);
     T.saved = true;
+    clearPend();
     try {
       if (Race.db && Race.db.saveTournament) {
         return Promise.resolve(Race.db.saveTournament({
@@ -268,14 +314,22 @@ Race.tournament = (function () {
        <table id="rtable">${rows.join("")}</table>
        <div id="rankNote"></div>
        <button class="go" id="tNew">New tournament</button>
-       <a class="menu" href="index.html">Back to menu</a>`);
-    Race.$("tNew").onclick = T.begin;
-    Race.$("tNew").focus();
+       <a class="menu backarrow" href="index.html" aria-label="Back to menu" data-tip="Back to menu"><svg viewBox="0 0 40 24" width="40" height="24" aria-hidden="true"><path d="M35 12H5M11 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></a>`);
+    clickOnly(Race.$("tNew"), T.begin);
     if (saved) saved.then(out => {                              // you won: show where that leaves your rank
       const note = Race.$("rankNote");
       if (!note) return;
       note.innerHTML = Race.rank.noticeHtml(out && out.rank ? out.rank : Race.rank.current(), true);
       Race.rank.bindNotice();
+      /* put "Take the calibration" and "New tournament" side by side under the note */
+      const cal = Race.$("rkCal"), again = Race.$("tNew");
+      if (cal && again) {
+        const row = document.createElement("div");
+        row.className = "tbRow";
+        note.insertAdjacentElement("afterend", row);
+        row.appendChild(cal);
+        row.appendChild(again);
+      }
       Race.ui.fitBox();
     });
   };
@@ -289,4 +343,4 @@ window.addEventListener("load", () => {
   if (q.get("tournament") === "1") {
     (Race.rank ? Race.rank.ready() : Promise.resolve()).then(() => Race.tournament.begin());
   }
-});
+});   

@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="css/landing.css">
 <script src="js/config.js"></script>
 <script src="js/ranks-config.js"></script>
+<script src="js/records.js"></script>
 <script src="database/auth.js"></script>
 <script src="js/rank.js"></script>
 <script>
@@ -17,7 +18,13 @@
   Auth.verify(true);
 </script>
 <style>
-  .prof{max-width:720px;margin:0 auto}
+  .prof{max-width:980px;margin:0 auto}
+  .nav{padding-left:72px}
+  .pgrid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px;align-items:start}
+  .pgrid .card.p{margin-top:0;min-width:0}
+  .pgrid [hidden]{display:none}
+  .pgrid .wide{grid-column:1 / -1}
+  @media (max-width:760px){.pgrid{grid-template-columns:1fr}}
   .prof h1{margin:6px 0 2px;font-size:2rem;font-style:italic}
   .card.p{margin-top:14px;gap:10px}
   .big{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
@@ -33,9 +40,18 @@
   table.lad tr.done td:first-child::after{content:" ✓";color:#5fd39a}
   .row{display:flex;gap:10px;flex-wrap:wrap}
   .row .go{width:auto;flex:1 1 200px;margin:0}
-  .back{display:inline-block;margin-top:14px;color:var(--mute);text-decoration:none}
-  .back:hover{color:var(--sun)}
+  .back{display:inline-flex;position:fixed;top:14px;left:max(20px,calc((100vw - 980px) / 2));z-index:5;color:var(--sun);text-decoration:none;padding:8px 12px;border:1px solid var(--line);border-radius:6px}
+  .backarrow{align-items:center;justify-content:center;line-height:0}
+  .backarrow::after{content:attr(data-tip);position:absolute;top:calc(100% + 6px);left:0;right:auto;z-index:30;background:#0e0f12;color:var(--ink);
+    border:1px solid var(--line);border-radius:6px;padding:4px 8px;font-weight:600;font-size:.78rem;line-height:1.2;white-space:nowrap;
+    opacity:0;pointer-events:none;transform:translateY(-3px);transition:opacity .12s,transform .12s}
+  .backarrow:hover::after,.backarrow:focus-visible::after{opacity:1;transform:none}
+  .back{border:0;background:transparent}
+  .back:hover{background:transparent;color:#ffc15a}
   .calrow td{font-size:.85rem}
+  .nums{display:flex;flex-wrap:wrap;gap:6px 28px;color:var(--mute);font-size:.85rem}
+  .nums b{display:block;color:var(--ink);font-size:1.25rem;line-height:1.1}
+  .nums+table{margin-top:8px}
 </style>
 </head>
 <body>
@@ -49,6 +65,7 @@
 
   <h1 id="pName"></h1>
 
+  <div class="pgrid">
   <section class="card p">
     <div class="big"><span id="pPill"></span><span class="sub2" id="pWins"></span></div>
     <p class="sub2" id="pBots"></p>
@@ -61,18 +78,19 @@
     <div class="row" id="pActions"></div>
   </section>
 
-  <section class="card p">
-    <h2>Rank ladder</h2>
-    <table class="lad" id="pLadder"></table>
-    <p class="sub2">Win tournaments to unlock the next calibration. Pass it to rank up. Tournament bots always race inside your current rank's speed range.</p>
+  <section class="card p" id="pRecCard">
+    <h2>Your records</h2>
+    <div class="nums" id="pRecNums"></div>
+    <table class="lad" id="pRecRows"></table>
   </section>
 
   <section class="card p" id="pHist" hidden>
     <h2>Recent calibrations</h2>
     <table class="lad" id="pHistRows"></table>
   </section>
+  </div>
 
-  <a class="back" href="index.html">&larr; Back to menu</a>
+  <a class="back backarrow" href="index.html" aria-label="Back to menu" data-tip="Back to menu"><svg viewBox="0 0 40 24" width="40" height="24" aria-hidden="true"><path d="M35 12H5M11 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></a>
 </div>
 
 <script>
@@ -100,14 +118,23 @@
           "</b> to unlock the <b>" + st.next.name + "</b> calibration (" + st.next.winsNeeded + " wins in total).";
       }
     }
-    var rows = "<tr><th>Rank</th><th>Wins needed</th><th>Bot speed</th><th>Calibration</th></tr>";
-    C.RANKS.forEach(function (r, i) {
-      rows += '<tr class="' + (i === st.level ? "me" : i < st.level ? "done" : "") + '"><td style="color:' + r.color + '"><b>' + r.name +
-              "</b></td><td>" + r.wins + "</td><td>" + r.min + "&ndash;" + r.max + " WPM</td><td>" +
-              (i === 0 ? "&ndash;" : r.min + "+ WPM, " + C.CAL_ACCURACY + "%+") + "</td></tr>";
-    });
-    $("pLadder").innerHTML = rows;
   }
+
+  $("pRecCard").classList.add("wide");   // full width until there is a calibration history to sit beside it
+  /* Your records (kept in this browser) */
+  (function () {
+    var LV = ["Easy", "Medium", "Hard", "Insane"], sm = Race.records.summary();
+    function lab(r) {
+      if (!r.kind) return Race.records.label(r);
+      var base = r.kind === "tournament" ? "Tournament" + (r.round ? ", round " + r.round : "") : r.kind === "bots" ? "Vs bots" : "Practice";
+      return base + (r.kind !== "solo" && LV[r.lvl] ? " · " + LV[r.lvl] : "");
+    }
+    if (!sm.count) { $("pRecNums").innerHTML = "No games yet. Finish a race to set a record."; return; }
+    $("pRecNums").innerHTML = "<div><b>" + sm.best + "</b>best WPM</div><div><b>" + sm.avg + "</b>average WPM</div><div><b>" + sm.count + "</b>games</div>";
+    $("pRecRows").innerHTML = Race.records.all().slice(0, 5).map(function (r) {
+      return '<tr class="calrow"><td>' + new Date(r.t).toLocaleDateString() + "</td><td>" + lab(r) + "</td><td><b>" + r.wpm + "</b> WPM</td><td>" + r.acc + "%</td></tr>";
+    }).join("");
+  })();
 
   paint(Race.rank.current());
   Race.rank.refresh().then(paint);
@@ -116,7 +143,7 @@
     .then(function (r) { return r.ok ? r.json() : []; })
     .then(function (list) {
       if (!list.length) return;
-      $("pHist").hidden = false;
+      $("pHist").hidden = false; $("pRecCard").classList.remove("wide");
       $("pHistRows").innerHTML = "<tr><th>Rank</th><th>Result</th><th>Speed</th><th>Accuracy</th></tr>" + list.map(function (c) {
         return '<tr class="calrow"><td>' + C.RANKS[c.target_level].name + "</td><td>" + (c.passed ? "✅ Passed" : "❌ Not yet") +
                "</td><td>" + c.wpm + " WPM</td><td>" + c.accuracy + "%</td></tr>";

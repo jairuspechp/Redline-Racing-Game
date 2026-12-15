@@ -105,22 +105,26 @@ Race.game = {
 
   start() {
     const s = Race.state;
-    if (s.running) return;
+    if (s.running || s.starting) return;   // a second start during the countdown would double every timer
+    s.starting = true;
     Race.ui.raceControls(true);
     if (!s.text) Race.game.newRound();   
     else Race.game.resetRound();         
     let n = 3;
     Race.ui.showOverlay(`<div id="cd">3</div>`);
-    const c = setInterval(() => {
+    clearInterval(s.cdId);
+    const c = s.cdId = setInterval(() => {
       n--;
-      if (n > 0) Race.$("cd").textContent = n;
-      else if (n === 0) Race.$("cd").textContent = "GO";
-      else { clearInterval(c); Race.ui.hideOverlay(); Race.game.go(); }
+      const cd = Race.$("cd");
+      if (n > 0 && cd) cd.textContent = n;
+      else if (n === 0 && cd) cd.textContent = "GO";
+      else { clearInterval(c); s.cdId = null; s.starting = false; Race.ui.hideOverlay(); Race.game.go(); }
     }, 800);
   },
 
   go() {
     const s = Race.state;
+    clearInterval(s.tick);
     s.running = true;
     s.raceLvl = s.lvl;  
     s.t0 = performance.now();
@@ -159,6 +163,18 @@ Race.game = {
     if (s.finished.length >= Race.BOTS.length + 1) Race.game.finishSoon();
     else Race.game.showResults(false);
 
+    /* Practice: the result popup must always appear. Show it right away, then double-check once more. */
+    if (Race.mode === "solo") {
+      const id = s.raceId;
+      const ensure = () => {
+        if (s.raceId !== id) return;                                  // a new run has started: leave it alone
+        if (s.running) Race.game.end(false);
+        else if (!Race.$("ov").classList.contains("on")) Race.game.safeResults();
+      };
+      setTimeout(ensure, 300);
+      setTimeout(ensure, 1800);
+    }
+
     /* practice: save the run for the database; never let this block the popups */
     try {
       if (Race.mode === "solo" && Race.db && Race.db.savePractice) Race.db.savePractice();
@@ -194,6 +210,8 @@ Race.game = {
   abort() {
     const s = Race.state;
     s.running = false;
+    s.starting = false;
+    clearInterval(s.cdId); s.cdId = null;
     clearInterval(s.tick);
     clearInterval(s.timerId);
     Race.bots.stopAll();
@@ -251,10 +269,8 @@ chooseNext(fromRace) {
     `<h2>What next?</h2>
      <div style="color:var(--mute);margin-bottom:14px">Pick your next match.</div>
      <button class="go" id="nxSolo">Practice again</button>
-     <button class="ghost" id="nxBots">Fight bots</button>
      <button class="ghost" id="nxBack">${fromRace ? "Cancel" : "Back to results"}</button>`);
   Race.$("nxSolo").onclick = () => Race.game.startMode("solo");
-  Race.$("nxBots").onclick = () => Race.game.startMode("bots");
   Race.$("nxBack").onclick = () => {
     if (fromRace) { Race.ui.hideOverlay(); Race.$("inp").focus(); }
     else Race.game.showResults(true);
@@ -293,7 +309,7 @@ chooseNext(fromRace) {
      <div style="color:var(--mute);font-size:.85rem;margin-top:6px">${final ? "" : "Bots are still racing…"}</div>
      <table id="rtable">${Race.game.tableHtml(final)}</table>
      <button class="go" id="again">${Race.mode === "solo" ? "Practice again" : "Race again"}</button>
-     <a class="menu" href="index.html">Back to menu</a>`, !final);
+     <a class="menu backarrow" href="index.html" aria-label="Back to menu" data-tip="Back to menu"><svg viewBox="0 0 40 24" width="40" height="24" aria-hidden="true"><path d="M35 12H5M11 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></a>`, !final);
 
 
         Race.$("again").onclick = () => {
@@ -309,14 +325,28 @@ chooseNext(fromRace) {
     if (s.done) Race.$("swpm").textContent = wpm;
   },
 
+  /* showResults(true), but if anything in the (many) hooks throws, still show a basic popup. */
+  safeResults() {
+    try { Race.game.showResults(true); }
+    catch (err) {
+      console.error("Redline: result popup failed, showing the simple one:", err);
+      const s = Race.state, ms = s.done ? s.playerMs : Race.game.elapsed();
+      Race.ui.showOverlay(
+        `<h2>${s.done ? "Finished!" : "Time's up!"}</h2>
+         <div style="color:var(--mute)">${Race.wpm(s.pos, s.errs, ms)} WPM, ${s.keys ? Math.round((s.keys - s.errs) / s.keys * 100) : 100}% accuracy</div>
+         <button class="go" id="fbAgain">Practice again</button>
+         <a class="menu backarrow" href="index.html" aria-label="Back to menu" data-tip="Back to menu">&larr;</a>`);
+      Race.$("fbAgain").onclick = () => location.reload();
+    }
+  },
+
   end(timedOut = false) {
     const s = Race.state;
     if (!s.running) return;
     s.endMs = performance.now() - s.t0;
     Race.game.abort();
-    Race.game.saveResult();
-    Race.ui.raceControls(false);
-    Race.ui.updateStats();
-    Race.game.showResults(true);
+    try { Race.game.saveResult(); Race.ui.raceControls(false); Race.ui.updateStats(); }
+    catch (err) { console.error("Redline: end-of-run step failed:", err); }
+    Race.game.safeResults();
   }
 };

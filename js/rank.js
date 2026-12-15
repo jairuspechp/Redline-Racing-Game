@@ -95,7 +95,7 @@ Race.rank = (function () {
 
     const st = await R.ready(2500);
     const box = (title, html) => {
-      Race.ui.showOverlay(`<h2>${title}</h2>${html}<a class="menu" href="index.html">Back to menu</a>`);
+      Race.ui.showOverlay(`<h2>${title}</h2>${html}<a class="menu backarrow" href="index.html" aria-label="Back to menu" data-tip="Back to menu"><svg viewBox="0 0 40 24" width="40" height="24" aria-hidden="true"><path d="M35 12H5M11 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></a>`);
     };
 
     if (st.maxed) { box("Top rank", `<div style="color:var(--mute)">You are already ${esc(st.name)}. There is nothing left to calibrate for.</div>`); return; }
@@ -150,7 +150,7 @@ Race.rank = (function () {
          <tr><td>Time limit</td><td><b>${nx.calSeconds}</b> seconds</td></tr>
        </table>
        <button class="go" id="calGo">Begin</button>
-       <a class="menu" href="index.html">Back to menu</a>`);
+       <a class="menu backarrow" href="index.html" aria-label="Back to menu" data-tip="Back to menu"><svg viewBox="0 0 40 24" width="40" height="24" aria-hidden="true"><path d="M35 12H5M11 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></a>`);
     Race.$("calGo").onclick = begin;
     Race.$("calGo").focus();
     CAL.begin = begin;
@@ -178,7 +178,7 @@ Race.rank = (function () {
     if (!out) {
       Race.ui.showOverlay(
         `<h2>Could not check</h2><div style="color:var(--mute);max-width:360px">${esc(err)}</div>
-         <button class="go" id="calAgain">Try again</button><a class="menu" href="index.html">Back to menu</a>`);
+         <button class="go" id="calAgain">Try again</button><a class="menu backarrow" href="index.html" aria-label="Back to menu" data-tip="Back to menu"><svg viewBox="0 0 40 24" width="40" height="24" aria-hidden="true"><path d="M35 12H5M11 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></a>`);
       Race.$("calAgain").onclick = CAL.begin;
       return;
     }
@@ -195,7 +195,7 @@ Race.rank = (function () {
          <div style="margin:12px 0 4px;font-size:1.3rem">You are now ${R.pill(nr)}</div>
          <div style="color:var(--mute);max-width:360px;margin:0 auto">Tournament bots now race at ${R.botRange(nr)}.<br>${more}</div>
          ${nr.calibrationReady && !nr.maxed ? '<button class="go" id="calNext">Next calibration</button>' : '<button class="go" id="calTour">Start a tournament</button>'}
-         <a class="menu" href="index.html">Back to menu</a>`);
+         <a class="menu backarrow" href="index.html" aria-label="Back to menu" data-tip="Back to menu"><svg viewBox="0 0 40 24" width="40" height="24" aria-hidden="true"><path d="M35 12H5M11 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></a>`);
       const n = Race.$("calNext"), t = Race.$("calTour");
       if (n) n.onclick = () => { location.href = "race.html?calibrate=1"; };
       if (t) t.onclick = () => { location.href = "race.html?mode=bots&tournament=1"; };
@@ -210,7 +210,7 @@ Race.rank = (function () {
        </table>
        <div style="color:var(--mute);max-width:340px;margin:0 auto">${okW ? "Slow down a little: a wrong key costs more than it saves." : "Keep a steady rhythm and read ahead."} You can retry as often as you like.</div>
        <button class="go" id="calAgain">Try again</button>
-       <a class="menu" href="index.html">Back to menu</a>`);
+       <a class="menu backarrow" href="index.html" aria-label="Back to menu" data-tip="Back to menu"><svg viewBox="0 0 40 24" width="40" height="24" aria-hidden="true"><path d="M35 12H5M11 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></a>`);
     Race.$("calAgain").onclick = CAL.begin;
     Race.$("calAgain").focus();
   }

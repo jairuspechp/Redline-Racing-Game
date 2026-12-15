@@ -33,7 +33,6 @@
     <div class="acct-head">
         <small>Account details</small>
       <b id="whoName"></b>
-      <div class="acct-rank" id="whoRank"></div>
      </div>
         <a role="menuitem" class="acct-item" id="profileLink" href="profile.html">Profile</a>
       <button role="menuitem" class="acct-item out" id="logout" type="button">Log out</button>
@@ -71,6 +70,21 @@
     </article>
   </section>
 
+  <section class="rec" id="rankSec" hidden>
+    <div class="rk-grid">
+      <div>
+        <h2>Current rank</h2>
+        <div class="rk-now"><span id="rkPill"></span><span class="rk-sub" id="rkWins" style="margin:0"></span></div>
+        <div class="rk-bar"><i id="rkBar"></i></div>
+        <p class="rk-sub" id="rkText"></p>
+      </div>
+      <div>
+        <h2>Rank ladder</h2>
+        <table class="lad" id="rkLadder"></table>
+      </div>
+    </div>
+  </section>
+
   <section class="rec" id="rec" hidden>
     <h2>Your records</h2>
     <div class="nums" id="recNums"></div>
@@ -92,6 +106,7 @@
       <div class="m-label">Choose difficulty</div>
       <div class="lv" id="mLevels" role="group" aria-label="Difficulty"></div>
     </div>
+    <div class="m-pick" id="mPick" hidden></div>
     <button type="button" class="go" id="mGo"></button>
   </div>
 </div>
@@ -124,17 +139,41 @@
     out.addEventListener("click", function () { location.href = "login.html"; });
   }
 
+  /* Current rank + ladder (accounts). Guests have no rank, so they see their records here instead. */
+  function paintRankBlock(st) {
+    if (!Auth.isAccount()) return;
+    var C = window.RankConfig;
+    document.getElementById("rankSec").hidden = false;
+    document.getElementById("rkPill").innerHTML = Race.rank.pill(st);
+    document.getElementById("rkWins").textContent = st.wins + " tournament win" + (st.wins === 1 ? "" : "s") + " · bots " + st.min + "–" + st.max + " WPM";
+    var bar = document.getElementById("rkBar"), txt = document.getElementById("rkText");
+    if (st.maxed) { bar.style.width = "100%"; txt.textContent = "You are at the top rank."; }
+    else {
+      var prev = C.RANKS[st.level].wins, need = st.next.winsNeeded;
+      bar.style.width = Math.min(100, Math.round((st.wins - prev) / Math.max(1, need - prev) * 100)) + "%";
+      txt.innerHTML = st.calibrationReady
+        ? "<b>" + st.next.name + "</b> calibration unlocked. <a href=\"race.html?calibrate=1\" style=\"color:var(--sun)\">Take it now</a>"
+        : "<b>" + st.winsToNext + " more tournament win" + (st.winsToNext === 1 ? "" : "s") + "</b> to unlock the <b>" + st.next.name + "</b> calibration.";
+    }
+    var rows = "<tr><th>Rank</th><th>Wins</th><th>Bot speed</th></tr>";
+    C.RANKS.forEach(function (r, i) {
+      rows += '<tr class="' + (i === st.level ? "me" : i < st.level ? "done" : "") + '"><td style="color:' + r.color + '"><b>' + r.name +
+              "</b></td><td>" + r.wins + "</td><td>" + r.min + "&ndash;" + r.max + " WPM</td></tr>";
+    });
+    document.getElementById("rkLadder").innerHTML = rows;
+  }
+
   /* Rank badge: shown from the saved copy at once, then updated from the server. */
   function paintRank() {
     if (!Auth.isAccount()) return;
     var st = Race.rank.current(), pill = document.getElementById("navRank");
     pill.innerHTML = Race.rank.pill(st);
     pill.hidden = false;
-    document.getElementById("whoRank").innerHTML = Race.rank.pill(st) +
-      ' <small style="color:var(--mute)">' + st.wins + " win" + (st.wins === 1 ? "" : "s") + "</small>";
   }
   paintRank();
   Race.rank.refresh().then(paintRank);
+  paintRankBlock(Race.rank.current());
+  Race.rank.refresh().then(paintRankBlock);
 
   /* Tap support for touch screens (hover doesn't exist there) */
   btn.addEventListener("click", function (e) {
@@ -158,8 +197,12 @@
     },
     solo: {
       title: "Practice solo",
-      text: "No bots, no pressure. Just you and the passage. Check your words per minute and accuracy.",
-      list: ["Same passages as the race", "Live WPM, accuracy and timer"], diff: false, go: "Start practice",
+      text: "No bots, no pressure. Pick what you want to train.",
+      list: [], diff: false, go: "Start practice",
+      pick: [
+        { t: "Finger training", s: "Quests with an on-screen keyboard, stars and unlockable sets", url: "race.html?mode=solo&train=finger" },
+        { t: "Word training",   s: "Real words and sentences. Starts right away",                  url: "race.html?mode=solo&train=words" }
+      ],
       url: function () { return "race.html?mode=solo"; }
     },
     tournament: {
@@ -186,7 +229,7 @@
   var modal = document.getElementById("modal"),
       levels = document.getElementById("mLevels"),
       goBtn = document.getElementById("mGo"),
-      cur = null, lvl = 1, opener = null;
+      cur = null, lvl = -1, opener = null;      // lvl -1 = no difficulty chosen yet
 
   function paintLevels() {
     levels.innerHTML = Race.LEVELS.map(function (l, i) {
@@ -195,8 +238,17 @@
     }).join("");
   }
 
+  /* Bot matches need a difficulty first: the start button stays off until one is picked. */
+  function syncGo() {
+    var need = !!(cur && cur.diff) && lvl < 0;
+    goBtn.disabled = need;
+    goBtn.style.opacity = need ? ".5" : "";
+    goBtn.style.cursor = need ? "not-allowed" : "";
+    goBtn.title = need ? "Choose a difficulty first" : "";
+  }
+
   function openModal(key, from) {
-    cur = MODES[key]; lvl = 1; opener = from;
+    cur = MODES[key]; lvl = -1; opener = from;
     document.getElementById("mTitle").textContent = cur.title;
     document.getElementById("mText").textContent = cur.text;
     var items = typeof cur.list === "function" ? cur.list() : cur.list;
@@ -204,10 +256,19 @@
     document.getElementById("mList").hidden = !items.length;
     document.getElementById("mDiff").hidden = !cur.diff;
     goBtn.textContent = cur.go;
+    var pk = document.getElementById("mPick");
+    pk.hidden = !cur.pick;
+    goBtn.style.display = cur.pick ? "none" : "";
+    pk.innerHTML = (cur.pick || []).map(function (c, i) {
+      return '<button type="button" class="go' + (i ? " alt" : "") + '" data-u="' + c.url + '">' + c.t + '<small>' + c.s + '</small></button>';
+    }).join("");
     goBtn.classList.toggle("alt", !cur.diff && !cur.solid);
     if (cur.diff) paintLevels();
+    syncGo();
     modal.hidden = false;
-    goBtn.focus();
+    if (cur.diff) levels.querySelector("button").focus();
+    else if (cur.pick) pk.querySelector("button").focus();
+    else goBtn.focus();
   }
 
   function closeModal() {
@@ -224,12 +285,20 @@
     if (!b) return;
     lvl = +b.dataset.i;
     paintLevels();
+    syncGo();
   });
 
   goBtn.addEventListener("click", function () {
+    if (cur.diff && lvl < 0) return;
     var url = cur.url(lvl);
     /* The menu is public, but starting any game needs a login or a guest session. */
     location.href = Auth.mode() ? url : "login.html?next=" + encodeURIComponent(url);
+  });
+
+  document.getElementById("mPick").addEventListener("click", function (e) {
+    var b = e.target.closest("button[data-u]");
+    if (!b) return;
+    location.href = Auth.mode() ? b.dataset.u : "login.html?next=" + encodeURIComponent(b.dataset.u);
   });
 
   document.getElementById("mClose").addEventListener("click", closeModal);
@@ -245,7 +314,7 @@
     return base + (r.kind !== "solo" && LV[r.lvl] ? " · " + LV[r.lvl] : "");
   }
   var sm = Race.records.summary();
-  if (sm.count) {
+  if (sm.count && !Auth.isAccount()) {
     document.getElementById("rec").hidden = false;
     document.getElementById("recNums").innerHTML =
       "<div><b>" + sm.best + "</b>best WPM</div><div><b>" + sm.avg + "</b>average WPM</div><div><b>" + sm.count + "</b>games</div>";
